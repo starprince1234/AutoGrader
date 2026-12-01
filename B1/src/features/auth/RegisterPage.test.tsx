@@ -249,7 +249,7 @@ describe("P03 注册页", () => {
 
   it("创建中按钮禁用，重复点击只创建一次账号", async () => {
     const user = userEvent.setup();
-    renderRegister();
+    const router = renderRegister();
     stub = installFetchStub(
       routes([
         {
@@ -277,5 +277,9 @@ describe("P03 注册页", () => {
     await user.click(submit);
 
     await waitFor(() => expect(stub?.requests).toHaveLength(1));
+    // 注册成功会异步跳转到登录页；等路由过渡真正结束，避免 jsdom 拆除后
+    // TanStack 的 startTransition 再调度一次（unhandled window is not defined）。
+    await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+    await waitFor(() => expect(router.state.status).toBe("idle"));
   });
 });
