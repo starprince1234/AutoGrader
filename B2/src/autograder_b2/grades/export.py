@@ -33,7 +33,7 @@ from typing import Literal
 from urllib.parse import quote
 
 from openpyxl import Workbook
-from openpyxl.styles import Font
+from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 from openpyxl.writer.excel import ExcelWriter
 from sqlalchemy import Engine
@@ -81,7 +81,7 @@ GRADE_EXPORT_COLUMNS: tuple[tuple[str, str], ...] = (
     ("course_id", "课程"),
     ("section_id", "课序"),
     ("assignment_id", "作业ID"),
-    ("question_version_id", "题目版本"),
+    ("question_version_id", "题目"),
     ("state", "状态"),
     ("score", "得分"),
     ("max_score", "满分"),
@@ -258,12 +258,14 @@ def render_xlsx(
     for column, (_, header) in enumerate(selected, start=1):
         cell = sheet.cell(row=1, column=column, value=header)
         cell.font = Font(bold=True)
+        cell.alignment = Alignment(horizontal="left", vertical="center")
     for index, row in enumerate(rows, start=2):
         for column, (field, _) in enumerate(selected, start=1):
             value = _xlsx_value(row, field, labels)
             if value is None:
                 continue
             cell = sheet.cell(row=index, column=column, value=value)
+            cell.alignment = Alignment(horizontal="left", vertical="center")
             if field == _TIMESTAMP_FIELD:
                 cell.number_format = _TIMESTAMP_NUMBER_FORMAT
             width_units[column - 1] = max(width_units[column - 1], _display_width(_cell_text(value)))

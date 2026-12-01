@@ -1458,7 +1458,7 @@ export const messages = {
     "grades.exportColumn.displayName": "姓名",
     "grades.exportColumn.course": "课程",
     "grades.exportColumn.section": "课序",
-    "grades.exportColumn.question": "题目版本",
+    "grades.exportColumn.question": "题目",
     "grades.exportColumn.score": "得分",
     "grades.exportColumn.maxScore": "满分",
     "grades.exportColumn.submittedAt": "提交时间",
