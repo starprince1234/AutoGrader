@@ -66,6 +66,12 @@ playwright/.cache/
 
 # AI / Agent Tools
 .serena/
+.slidep/
+.workbuddy/
+
+# Local presentation & team files
+/PRE/
+/开发者小组.csv
 
 # Environment & Secrets
 .env
