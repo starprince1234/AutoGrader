@@ -252,7 +252,8 @@ jobs:
             tests/test_b2_routes.py \
             tests/test_worker.py \
             tests/test_email_intake_acceptance.py \
-            tests/test_email_verification_flow.py
+            tests/test_email_verification_flow.py \
+            tests/test_imap_tls.py
       - name: B3 assignment, version and authorization (real PostgreSQL)
         working-directory: B3
         env:
@@ -304,6 +305,19 @@ jobs:
             tests/test_statistics.py::test_a_window_of_whole_days_never_scans_the_inbox \
             tests/test_statistics.py::test_a_window_with_partial_edges_scans_only_those_edges \
             tests/test_statistics.py::test_rebuild_rewrites_the_daily_rollup
+      - name: B3 durable consumer on real NATS JetStream
+        working-directory: B3
+        env:
+          B3_TEST_NATS_URL: nats://127.0.0.1:4222
+          B3_TEST_OWNER_URL: postgresql+psycopg://autograder_platform:ci-platform-password@127.0.0.1:5432/autograder
+          B3_TEST_APP_URL: postgresql+psycopg://autograder_b3_app:ci-b3app@127.0.0.1:5432/autograder
+          B3_TEST_INTERNAL_URL: postgresql+psycopg://autograder_b3_internal:ci-b3internal@127.0.0.1:5432/autograder
+        run: |
+          # RQ-B-3-30 / ADR-0006 §6: the durable consumer and the "never ack a privacy
+          # violation" contract are exercised against the nats:2.10 service above, not
+          # an in-process stand-in. A rejected envelope must stay unacked so JetStream
+          # can exhaust max_deliver and route it to the DLQ.
+          ../MAIN/.venv/bin/python -m pytest -q tests/test_consumer_nats.py
       - name: Prepare B4 signing key for the test suite
         env:
           JWT_PRIVATE_KEY_FILE: ${{ runner.temp }}/jwt-ed25519.pem

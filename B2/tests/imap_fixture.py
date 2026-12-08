@@ -1,4 +1,4 @@
-"""进程内最小 IMAP4rev1 服务器（**真实 TCP socket + 真实协议行**）。
+﻿"""进程内最小 IMAP4rev1 服务器（**真实 TCP socket + 真实协议行**）。
 
 本环境没有可用的外部 IMAP 邮箱（真实服务器、TLS、生产邮箱行为都**未**验证），因此按
 [docs/testing/strategy.md](../docs/testing/strategy.md) 的口径，以"隔离不可控外部服务"的夹具替代。
@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import contextlib
 import socket
+import ssl
 import threading
 from dataclasses import dataclass, field
 from typing import Self
@@ -57,12 +58,15 @@ class ImapFixtureServer:
         username: str = "student",
         password: str = "secret",
         mailbox: str = "INBOX",
+        ssl_context: ssl.SSLContext | None = None,
     ) -> None:
         self._messages = list(messages or [])
         self._uidvalidity = uidvalidity
         self._username = username
         self._password = password
         self._mailbox = mailbox
+        # 传入上下文即走 TLS（`IMAP4_SSL` 路径）；不传就是明文，两者协议行相同。
+        self._ssl_context = ssl_context
         self._listener: socket.socket | None = None
         self._thread: threading.Thread | None = None
         self._stopping = threading.Event()
@@ -161,6 +165,15 @@ class ImapFixtureServer:
                 connection, _address = listener.accept()
             except OSError:
                 continue
+            if self._ssl_context is not None:
+                try:
+                    connection = self._ssl_context.wrap_socket(connection, server_side=True)
+                except (ssl.SSLError, OSError):
+                    # 握手失败（例如客户端不信任测试证书）不记为一次可用连接：
+                    # 测试正是靠这个差别证明"启用 TLS 时会校验证书"。
+                    with contextlib.suppress(OSError):
+                        connection.close()
+                    continue
             self._accepted += 1
             self._connections.append(connection)
             worker = threading.Thread(

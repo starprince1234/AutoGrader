@@ -194,10 +194,16 @@ class ImapMailboxClient:
         try:
             if settings.use_ssl:
                 # 显式传入默认上下文（校验证书与主机名）：stdlib 的隐式默认**不**校验证书。
+                # 指定 CA 文件时只替换信任锚，主机名校验照旧——没有"跳过校验"的开关。
+                context = (
+                    ssl.create_default_context(cafile=settings.ssl_ca_file)
+                    if settings.ssl_ca_file
+                    else ssl.create_default_context()
+                )
                 connection = imaplib.IMAP4_SSL(
                     settings.host,
                     settings.port,
-                    ssl_context=ssl.create_default_context(),
+                    ssl_context=context,
                     timeout=settings.timeout_seconds,
                 )
             else:

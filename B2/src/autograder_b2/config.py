@@ -68,6 +68,7 @@ _IMAP_VARIABLES = (
     "B2_IMAP_MAILBOX",
     "B2_IMAP_ADDRESS",
     "B2_IMAP_USE_SSL",
+    "B2_IMAP_SSL_CA_FILE",
     "B2_IMAP_PROCESSED_MAILBOX",
     "B2_IMAP_MAX_MESSAGES",
     "B2_IMAP_MAX_MESSAGE_BYTES",
@@ -507,6 +508,9 @@ class ImapSettings:
     max_message_bytes: int
     timeout_seconds: float
     processed_mailbox: str | None = None
+    #: 校验服务器证书用的 CA 文件（`B2_IMAP_SSL_CA_FILE`）。缺省用系统信任库；
+    #: 私有 CA 或测试自签证书时显式指定，仍然做主机名校验（不提供跳过校验的开关）。
+    ssl_ca_file: str | None = None
     #: 展示给学生的收件邮箱地址（`B2_IMAP_ADDRESS`；缺省取 `username` 中形如邮箱的完整地址）。
     #: 只用于界面展示与 `EmailVerificationChallenge.mailbox_address`，不参与 IMAP 认证。
     address: str | None = None
@@ -578,7 +582,24 @@ def load_imap_settings(environ: Mapping[str, str] | None = None) -> ImapSettings
         ),
         timeout_seconds=_positive_float(source, "B2_IMAP_TIMEOUT_SECONDS", 30.0),
         processed_mailbox=processed or None,
+        ssl_ca_file=_imap_ca_file(source),
     )
+
+
+def _imap_ca_file(source: Mapping[str, str]) -> str | None:
+    """`B2_IMAP_SSL_CA_FILE`：证书校验用的 CA 文件，必须真实存在。
+
+    只影响**信任谁**，不提供关闭校验的开关；主机名仍由 `ssl` 默认上下文校验。
+    """
+    raw = (source.get("B2_IMAP_SSL_CA_FILE") or "").strip()
+    if not raw:
+        return None
+    from pathlib import Path
+
+    path = Path(raw)
+    if not path.is_file():
+        raise ConfigurationError("B2_IMAP_SSL_CA_FILE does not exist")
+    return str(path)
 
 
 def _imap_password(source: Mapping[str, str]) -> str:
