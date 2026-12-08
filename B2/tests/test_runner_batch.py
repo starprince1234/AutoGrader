@@ -33,6 +33,20 @@ import pytest
 
 from autograder_b2.domain import SandboxUnavailableError
 from autograder_b2.domain.evidence import BatchRunInput, FileCheckResult
+
+
+def _posix_crypt_available() -> bool:
+    """`import crypt` 在 Windows 上会因缺少 `_crypt` 扩展而 ImportError。
+
+    `find_spec("crypt")` 在那种环境仍返回 spec（stdlib 里留了 `crypt.py`），因此这里真导入一次。
+    """
+    try:
+        import crypt  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
 from autograder_b2.runner import ssh_session as ssh_session_module  # noqa: F401  (导入路径自检)
 from autograder_b2.runner.adapters import (
     PREPARE_PROGRAM_FILENAME,
@@ -1185,6 +1199,10 @@ def ssh_profile() -> RunnerPolicy:
 
 
 class TestSshConfigRendering:
+    @pytest.mark.skipif(
+        not _posix_crypt_available(),
+        reason="ssh practice environment needs Linux crypt for /etc/shadow",
+    )
     def test_config_is_deterministic_and_declares_the_isolated_practice_environment(
         self, tmp_path: Path
     ) -> None:
@@ -1383,6 +1401,10 @@ class TestSshEvidence:
         assert config["password"] == SSH_PASSWORD
         assert json.dumps(config)  # 只作为 stdin 内容；不写进 argv/环境（见 run_cases）
 
+    @pytest.mark.skipif(
+        not _posix_crypt_available(),
+        reason="ssh practice environment needs Linux crypt for /etc/shadow",
+    )
     def test_nss_files_resolve_namespace_root_and_the_practice_account(self) -> None:
         """uid 0 必须有 passwd 条目：`ssh-keygen` 以 userns root 运行时用 `getpwuid(0)`。
 
