@@ -6,7 +6,7 @@ B2 是整个 AutoGrader 系统的**分数与执行证据唯一权威**：接收�
 `RQ-B-2-10..99` 均为 `已完成`，判词口径 = 可运行实现 + 真实依赖测试 + 阶段证据，逐行见
 [docs/requirements/traceability.md](docs/requirements/traceability.md)（该表另含 `RQ-T-20` 与
 `RQ-B-0-30` 验收 2 两条落到本模块的需求）。
-**仍有未验收项**（不因 `已完成` 而消失）：真实 IMAP/TLS 仅夹具、跨进程并发上限未测、
+**仍有未验收项**（不因 `已完成` 而消失）：真实外部邮箱服务未接入（IMAP 协议与 TLS 已由进程内真实握手夹具覆盖）、跨进程并发上限未测、
 容器内"沙箱不可用 ⇒ 拒绝执行"未验、真实沙箱资源账本未实测（本批把读数写进证据，
 但**真实 nsjail 下的取值仍未在 Linux 上验收**）、金丝雀在真实内核上的跑批未执行——逐条见
 [docs/phases/active/phase-01-implementation.md](docs/phases/active/phase-01-implementation.md) 与
@@ -108,7 +108,7 @@ uv run alembic upgrade head
 > 2026-09-16 按实现刷新：下列 1/2/4/5 条原为骨架阶段的过期表述（与本文件正文及 `docs/README.md` 状态表矛盾），
 > 已更正；3 条保留（Linux 侧已用特权容器完成验收，见 [tests/linux/README.md](tests/linux/README.md)）。
 
-1. **真实依赖未验收项**：真实 IMAP/TLS 仅夹具；跨进程并发上限未测；容器内"沙箱不可用 ⇒ 拒绝执行"未验；
+1. **真实依赖未验收项**：真实外部邮箱服务未接入——IMAP 协议、隐式 TLS、证书与主机名校验由 `tests/test_imap_tls.py` 用真实握手覆盖（自签证书 + `B2_IMAP_SSL_CA_FILE`），外部邮箱的账号策略与网络链路仍属部署验收；跨进程并发上限未测；容器内"沙箱不可用 ⇒ 拒绝执行"未验；
    真实沙箱的**资源账本**（≤96 MB RSS / 0.45 vCPU）已把读数写进证据，但**真实 nsjail 下的取值**
    仍只能在 Linux 容器里验收（本机读数路径全为 `null`，这是如实呈现而不是"通过"）。逐条见 phase-01
    与 phase-03 的"未执行项"。

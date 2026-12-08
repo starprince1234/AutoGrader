@@ -9,7 +9,8 @@ TCP 上的进程内 IMAP 夹具）与 `tests/test_email_intake_acceptance.py`。
 - 配置：未配置 vs 半配置；旧 `B2_IMAP_MATCHING_JSON`/`B2_IMAP_TARGET_JSON` 已彻底移除；
   邮件入口需要身份目录；`pull` CLI 读 B2_ 前缀的数据库配置。
 
-真实外部邮箱与 TLS **未**验证（本环境没有可用的外部 IMAP 服务）。
+外部邮箱服务**未**接入（本环境没有可用的外部 IMAP 服务）；IMAP over TLS 的握手、证书与主机名校验由
+`tests/test_imap_tls.py` 用进程内真实 TLS 服务器覆盖。
 """
 
 from __future__ import annotations

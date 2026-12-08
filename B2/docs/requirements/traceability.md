@@ -11,7 +11,7 @@
 > 铁律二（`已完成` = 可运行实现 + 通过真实测试 + **阶段证据**）。每行的"证据位置"指向
 > [../phases/active/phase-01-implementation.md](../phases/active/phase-01-implementation.md)（实现阶段的真实命令与结果、
 > 以及 `G-EVT-*`/`N*` 缺口登记）与 [../phases/active/reviews/](../phases/active/reviews/)（独立复核记录原文）。
-> **已知未验收部分写在 phase-01 的"验证记录 / 未执行项"与"风险与遗留项"，不隐藏**：真实 IMAP/TLS 仅夹具、
+> **已知未验收部分写在 phase-01 的"验证记录 / 未执行项"与"风险与遗留项"，不隐藏**：外部邮箱服务未接入（IMAP 协议与 TLS 由 `tests/test_imap_tls.py` 的真实握手覆盖）、
 > Linux/nsjail 走容器化验收且平台限制项 `5a2` 记 xfail、跨进程并发上限未测、"DB 整体不可达"形态的日志用例
 > 因探活长超时未做（改以两种真实可复现形态覆盖）。**状态为 `已完成` 不代表上述未验收项已通过。**
 

@@ -1,4 +1,4 @@
-﻿name: Deploy AutoGrader backend
+name: Deploy AutoGrader backend
 
 on:
   push:
@@ -195,10 +195,6 @@ jobs:
           --health-interval 3s
           --health-timeout 3s
           --health-retries 30
-      nats:
-        image: nats:2.10-alpine
-        ports:
-          - 4222:4222
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
@@ -305,6 +301,17 @@ jobs:
             tests/test_statistics.py::test_a_window_of_whole_days_never_scans_the_inbox \
             tests/test_statistics.py::test_a_window_with_partial_edges_scans_only_those_edges \
             tests/test_statistics.py::test_rebuild_rewrites_the_daily_rollup
+      - name: Start NATS JetStream
+        run: |
+          # The official image runs without JetStream unless `-js` is passed, and a
+          # GitHub service container cannot add a command, so it is started here.
+          docker run -d --name nats-js -p 4222:4222 nats:2.10-alpine -js
+          for i in $(seq 1 30); do
+            if (exec 3<>/dev/tcp/127.0.0.1/4222) 2>/dev/null; then exec 3>&-; echo "nats is up"; exit 0; fi
+            sleep 1
+          done
+          echo "nats did not come up"; docker logs nats-js; exit 1
+
       - name: B3 durable consumer on real NATS JetStream
         working-directory: B3
         env:
