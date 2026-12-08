@@ -81,7 +81,7 @@ jobs:
         # pipefail: a red suite must fail the job even though the output is trimmed.
         run: |
           set -o pipefail
-          ../MAIN/.venv/bin/python -m pytest -q 2>&1 | tail -60
+          ../MAIN/.venv/bin/python -m pytest -q --tb=no -rf 2>&1 | tail -200
       - name: B3 full suite (real PostgreSQL + NATS)
         if: always()
         working-directory: B3
@@ -94,4 +94,4 @@ jobs:
         # pipefail: a red suite must fail the job even though the output is trimmed.
         run: |
           set -o pipefail
-          ../MAIN/.venv/bin/python -m pytest -q 2>&1 | tail -60
+          ../MAIN/.venv/bin/python -m pytest -q --tb=no -rf 2>&1 | tail -200
