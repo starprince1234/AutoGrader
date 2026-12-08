@@ -85,6 +85,17 @@ class _JetStreamScenario:
         info = await self._js.consumer_info(self.stream, self.durable)
         return info.num_ack_pending
 
+    async def wait_ack_pending(self, expected: int, timeout: float = 5.0) -> int:
+        """Poll until the server agrees: an ack is asynchronous on the wire."""
+        import asyncio as _asyncio
+
+        pending = await self.ack_pending()
+        deadline = _asyncio.get_running_loop().time() + timeout
+        while pending != expected and _asyncio.get_running_loop().time() < deadline:
+            await _asyncio.sleep(0.05)
+            pending = await self.ack_pending()
+        return pending
+
 
 def _driver(database, clock) -> NatsEvaluationConsumer:
     return NatsEvaluationConsumer(
@@ -107,7 +118,7 @@ def test_a_real_jetstream_delivery_is_acked_and_counted(
             message = await js.pull_one()
             assert message is not None
             result = await driver.handle_message(message)
-            assert await js.ack_pending() == 0
+            assert await js.wait_ack_pending(0) == 0
             return result.outcome
 
     outcome = asyncio.run(scenario())
