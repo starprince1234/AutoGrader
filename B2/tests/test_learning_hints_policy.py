@@ -32,6 +32,8 @@ from autograder_b2.grades.identity import (
 from autograder_b2.grades.query import GradeRow, InvalidFilterError, parse_timestamp
 from autograder_b2.hints.context import B3LearningContextClient, QuestionContext
 from autograder_b2.hints.parsing import (
+    HintStep,
+    guard_hint_steps,
     HintResponseError,
     HintStep,
     UnsafeHintOutput,
@@ -120,17 +122,24 @@ def test_rejects_non_json_and_missing_hints_array() -> None:
 # --- 安全输出闸门 ---------------------------------------------------------------------------
 
 
-def test_rejects_a_complete_runnable_program() -> None:
+def test_a_complete_runnable_program_is_removed_not_delivered() -> None:
+    """完整程序先从提示里移除（保留文字提示），不整组丢弃。"""
     program = (
         "可以这样写：\n```python\ndef solve(lines):\n    total = 0\n    for line in lines:\n"
         "        total += 1\n    return total\nprint(solve(input_lines))\n```\n"
     )
+    steps = parse_hint_steps(
+        _response(_step("knowledge", "参考实现", program)),
+        title_limit=80,
+        text_limit=600,
+    )
+    assert len(steps) == 1
+    assert "def solve" not in steps[0].text
+    assert "（示例代码已省略）" in steps[0].text
+
+    # 闸门本身仍是第二道兜底：直接喂一个未脱敏的步骤会被拒绝。
     with pytest.raises(UnsafeHintOutput, match="完整提交的程序"):
-        parse_hint_steps(
-            _response(_step("knowledge", "参考实现", program)),
-            title_limit=80,
-            text_limit=600,
-        )
+        guard_hint_steps((HintStep(level="knowledge", title="t", text=program),))
 
 
 def test_allows_short_pseudocode_as_a_hint() -> None:

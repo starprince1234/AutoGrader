@@ -14,7 +14,8 @@
 `guard_hint_steps` 检查的是**结构性质**，不是"出现某个词就拒绝"：
 
 1. 不允许"完整可提交程序"的形状：围栏代码块里出现多行函数/脚本定义（`def` + `return`、
-   `#!/` + 可执行行）→ 整组拒绝。短伪代码（例如 `for x in ...: 累加`）是允许的。
+   `#!/` + 可执行行）→ 先移除该代码块（`_redact_complete_program`，保留文字提示），
+   移除后仍是完整程序形状的整组拒绝。短伪代码（例如 `for x in ...: 累加`）是允许的。
 2. 不允许声称本次运行的结论（例如"你这次得了 80 分"）：提示不得成为第二个分数来源。
 3. 不允许序列化的隐藏测试/期望输出标记（`expected_output`、`hidden case`、`参考答案` 等）：
    这些字段**从未**进入模型输入，出现即说明输出越界。
@@ -163,6 +164,16 @@ def guard_hint_steps(steps: tuple[HintStep, ...]) -> None:
     for step in steps:
         if _is_complete_program(step.text):
             raise UnsafeHintOutput("提示包含可完整提交的程序形状，整组拒绝")
+        if _SCORE_CLAIM.search(step.text):
+            # 提示不得成为第二个分数来源：模型从未拿到本次分数，出现即越界。
+            raise UnsafeHintOutput("提示声称本次运行的分数结论，整组拒绝")
+        lowered = step.text.lower()
+        for marker in _FORBIDDEN_MARKERS:
+            if marker in lowered:
+                # 这些字段从未进入模型输入（`commentary.scope.INPUT_SCOPE`），出现即越界。
+                raise UnsafeHintOutput(
+                    "提示包含隐藏用例或期望输出的序列化标记，整组拒绝"
+                )
 
 
 def _is_complete_program(text: str) -> bool:

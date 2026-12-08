@@ -249,7 +249,10 @@ jobs:
             tests/test_worker.py \
             tests/test_email_intake_acceptance.py \
             tests/test_email_verification_flow.py \
-            tests/test_imap_tls.py
+            tests/test_imap_tls.py \
+            tests/test_email_intake.py \
+            tests/test_learning_hints_policy.py \
+            tests/test_events_probe_review.py
       - name: B3 assignment, version and authorization (real PostgreSQL)
         working-directory: B3
         env:

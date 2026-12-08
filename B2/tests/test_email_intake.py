@@ -305,8 +305,12 @@ def test_parse_message_never_carries_the_body() -> None:
     ]
     assert message.nested_attachments == () and message.attachments_overflow is False
     assert message.body_excerpt is not None and "BODYCONTENTMARKER" in message.body_excerpt
-    # 附件保持"未解码 + 有界大小"的形态，不是整封报文的副本。
-    assert message.attachments[0].encoded == b"echo hello\n"
+    # 附件保持"未解码 + 有界大小"的形态，不是整封报文的副本；解码是显式第二步。
+    attachment = message.attachments[0]
+    assert attachment.filename == "1.txt"
+    assert attachment.transfer_encoding == "base64"
+    assert attachment.encoded != b"echo hello\n"  # 保留线上编码形态
+    assert attachment.decode() == b"echo hello\n"
 
 
 def test_parse_message_rejects_an_empty_message() -> None:

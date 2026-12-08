@@ -778,6 +778,7 @@ def test_review_a_payload_whitelist_has_teeth() -> None:
     因此：缺必填键必须被点名拒绝；缺**可选**计数必须仍然放行。断言只收紧、不放松。）
     """
     from autograder_b2.events.payload import (
+        OPTIONAL_KEYS,
         PayloadRejected,
         allowed_keys,
         payload_rejections,
@@ -791,8 +792,14 @@ def test_review_a_payload_whitelist_has_teeth() -> None:
         allowed = set(allowed_keys(subject))
         required = set(required_keys(subject))
         assert required <= allowed, f"{subject}: 必填键必须是准许键的子集（多出 {required - allowed}）"
+        optional = set(OPTIONAL_KEYS.get(subject, ()))
         if subject != EVALUATION_PROGRESS:
-            assert required == allowed, f"{subject}: 除 progress 外必填集应等于准许集"
+            # CHG-0032：`submission.accepted.assignment_id` 对升级瞬间仍在 outbox 的旧事件可缺，
+            # 因此必填集 = 准许集 - 契约声明的可选键（不是"除 progress 外全部必填"）。
+            assert required == allowed - optional, (
+                f"{subject}: 必填集应等于准许集减可选键（多 {required - (allowed - optional)} / "
+                f"少 {(allowed - optional) - required}）"
+            )
         for key in allowed_keys(subject):
             poisoned = {**good, key: M_SRC}
             reasons = payload_rejections(subject, poisoned)
