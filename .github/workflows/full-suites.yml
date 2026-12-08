@@ -78,10 +78,25 @@ jobs:
           B2_TEST_DATABASE_URL: postgresql+psycopg://autograder_platform:full-platform-password@127.0.0.1:5432/autograder
           B4_MODULE_ROOT: ${{ github.workspace }}
           NATS_URL: nats://127.0.0.1:4222
-        # pipefail: a red suite must fail the job even though the output is trimmed.
+        # Per file, one process each: the suites' fixtures assume a fresh schema and a
+        # quiet bank/course, and running the whole directory in one process makes
+        # count-based assertions see each other's data. `tests/linux` is excluded because
+        # the nsjail acceptance matrix needs a privileged cgroup v2 runner, not this one.
         run: |
           set -o pipefail
-          ../MAIN/.venv/bin/python -m pytest -q --tb=no -rf 2>&1 | tail -200
+          failed=""
+          for f in $(find tests -maxdepth 2 -name 'test_*.py' -not -path 'tests/linux/*' | sort); do
+            if ../MAIN/.venv/bin/python -m pytest -q --tb=no -rf "$f" > /tmp/out.txt 2>&1; then
+              echo "PASS $f :: $(tail -1 /tmp/out.txt)"
+            else
+              failed="$failed $f"
+              echo "FAIL $f"
+              grep -E "^FAILED " /tmp/out.txt | head -20
+            fi
+          done
+          echo "=================================================="
+          echo "FAILED FILES:${failed}"
+          [ -z "$failed" ]
       - name: B3 full suite (real PostgreSQL + NATS)
         if: always()
         working-directory: B3
@@ -91,7 +106,18 @@ jobs:
           B3_TEST_INTERNAL_URL: postgresql+psycopg://autograder_b3_internal:full-b3internal@127.0.0.1:5432/autograder
           B3_TEST_NATS_URL: nats://127.0.0.1:4222
           NATS_URL: nats://127.0.0.1:4222
-        # pipefail: a red suite must fail the job even though the output is trimmed.
         run: |
           set -o pipefail
-          ../MAIN/.venv/bin/python -m pytest -q --tb=no -rf 2>&1 | tail -200
+          failed=""
+          for f in $(find tests -maxdepth 2 -name 'test_*.py' -not -path 'tests/linux/*' | sort); do
+            if ../MAIN/.venv/bin/python -m pytest -q --tb=no -rf "$f" > /tmp/out.txt 2>&1; then
+              echo "PASS $f :: $(tail -1 /tmp/out.txt)"
+            else
+              failed="$failed $f"
+              echo "FAIL $f"
+              grep -E "^FAILED " /tmp/out.txt | head -20
+            fi
+          done
+          echo "=================================================="
+          echo "FAILED FILES:${failed}"
+          [ -z "$failed" ]
