@@ -70,7 +70,13 @@ def upgrade() -> None:
 
 
 def _backfill() -> None:
-    """Warm the rollup from the durable inbox, streaming and batching."""
+    """Warm the rollup from the durable inbox, page by page.
+
+    Deliberately *not* ``stream_results``: that execution option sticks to the
+    connection, and the next statement on it (Alembic's own version update) would be
+    issued as ``DECLARE CURSOR FOR UPDATE ...``. Keyset pagination reads the table in
+    bounded batches without touching the connection's execution options.
+    """
     from datetime import UTC, datetime
     from types import SimpleNamespace
 
@@ -82,33 +88,44 @@ def _backfill() -> None:
         "event_id, event_type, schema_version, occurred_at, correlation_id, "
         "causation_id, producer, payload"
     )
-    result = bind.execution_options(stream_results=True).execute(
-        sa.text(f"SELECT {columns} FROM b3.event_inbox ORDER BY occurred_at, event_id")
-    )
     now = datetime.now(UTC)
-    batch: list = []
     total = 0
-    for mapping in result.mappings():
-        row = SimpleNamespace(
-            event_id=mapping["event_id"],
-            event_type=mapping["event_type"],
-            schema_version=mapping["schema_version"],
-            occurred_at=mapping["occurred_at"],
-            correlation_id=mapping["correlation_id"],
-            causation_id=mapping["causation_id"],
-            producer=mapping["producer"],
-            payload=mapping["payload"],
+    cursor: tuple[object, object] | None = None
+    while True:
+        where = ""
+        params: dict[str, object] = {"limit": BATCH_SIZE}
+        if cursor is not None:
+            where = "WHERE (occurred_at, event_id) > (:last_at, :last_id)"
+            params["last_at"] = cursor[0]
+            params["last_id"] = cursor[1]
+        statement = sa.text(
+            f"SELECT {columns} FROM b3.event_inbox {where} "
+            "ORDER BY occurred_at, event_id LIMIT :limit"
         )
-        batch.append(event_from_inbox_row(row))
-        if len(batch) >= BATCH_SIZE:
-            total += len(batch)
-            # Only the daily rollup is written here: the totals tables were already
-            # correct before this migration, so incrementing them would double count.
-            write_daily_increment(bind, batch, now=now)
-            batch = []
-    if batch:
-        total += len(batch)
-        write_daily_increment(bind, batch, now=now)
+        rows = list(bind.execute(statement, params).mappings())
+        if not rows:
+            break
+        events = [
+            event_from_inbox_row(
+                SimpleNamespace(
+                    event_id=mapping["event_id"],
+                    event_type=mapping["event_type"],
+                    schema_version=mapping["schema_version"],
+                    occurred_at=mapping["occurred_at"],
+                    correlation_id=mapping["correlation_id"],
+                    causation_id=mapping["causation_id"],
+                    producer=mapping["producer"],
+                    payload=mapping["payload"],
+                )
+            )
+            for mapping in rows
+        ]
+        total += len(events)
+        # Only the daily rollup is written here: the totals tables were already
+        # correct before this migration, so incrementing them would double count.
+        write_daily_increment(bind, events, now=now)
+        last = rows[-1]
+        cursor = (last["occurred_at"], last["event_id"])
     if total:
         print(f"b3 daily statistics rollup: backfilled {total} events")
 
