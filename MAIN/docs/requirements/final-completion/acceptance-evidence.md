@@ -1,4 +1,4 @@
-# 最终收口线上验收证据报告（2026-11-18）
+﻿# 最终收口线上验收证据报告（2026-11-18）
 
 > **线上环境**：前端 `https://www.91idc.me`｜API `https://api.91idc.me`  
 > **验收时间**：2026-11-18 21:30–23:30（UTC+8）  
@@ -55,7 +55,7 @@
 | **3-99** | B3 运行日志 | ✅ | `/api/v1/ops/logs?producer=B3` 返回 `request.completed`、`questions.listed` 等事件，F4 修复后包含 `status_code`、`method`、`path`。 | 22:49 / 23:08 |
 | **4-10** | 维护数据库正常运行 | ✅ | `/health/ready` 200；`/api/v1/modules/{B2,B3,B4,B5}/health` 全部 200 `healthy: true`，B4 报告 `postgres reachable; migration head 20261118_0012 matches module.yaml`。 | 23:08 |
 | **4-20** | 维护消息中间件（NATS JetStream） | ✅ | `/health/ready` 报告 `nats is reachable at 127.0.0.1:25222`；B2 报告 `消息派发已装配（未发布 0 条，DLQ 0 条）`。 | 23:08 |
-| **4-30** | 定义数据库表结构与迁移 | ✅ | `B2` (`20261117_0024`)、`B3` (`20261118_0015`)、`B4` (`20261118_0012`) 迁移头与各自 `module.yaml` 完全一致。 | 23:08 |
+| **4-30** | 定义数据库表结构与迁移 | ✅ | `B2` (`20261117_0024`)、`B3` (`20261208_0016`)、`B4` (`20261118_0012`) 迁移头与各自 `module.yaml` 完全一致。 | 23:08 |
 | **4-40** | 定义/管理模块间 API 接口 | ✅ | `/api/v1/modules` 200 返回 4 个模块契约版本 `0.43.0`；`/api/v1/platform/conformance` 返回 `consistent: true`（103 条路径）。 | 23:08 |
 | **4-50** | 用户管理 API 与生命周期 | ✅ | 完成登录（200）、创建 `teacher_a`/`teacher_b`（201）、停用 `DELETE /api/v1/users/{id}`（204）、停用后登录被拒（401）；学生访问 `/api/v1/users` 返回 403。 | 23:05 / 23:21 |
 | **4-99** | B4 运行日志与审计记录 | ✅ | `/api/v1/ops/logs?producer=B4` 返回 `audit.record`、`course.created`；`/api/v1/audit-records` 返回 200（5 条）；日志页「审计记录」Tab 正常展示（[11-ops-logs-export-audit.png](file:///d:/VScodeProjects/AutoGrader/MAIN/docs/requirements/final-completion/screenshots/11-ops-logs-export-audit.png)）。 | 23:08 / 23:11 |

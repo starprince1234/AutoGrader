@@ -38,6 +38,7 @@ from autograder_host.logs import (
     reset_request_context,
 )
 from autograder_host.logs.router import build_ops_logs_router, install_ops_log_exception_handler
+from autograder_host.readiness import ReadinessSnapshot, ttl_from_environment
 
 _host_logger = logging.getLogger("autograder_host")
 
@@ -255,9 +256,16 @@ def create_app() -> FastAPI:
     def live() -> dict[str, str]:
         return {"status": "ok"}
 
+    # The readiness snapshot is a probe cache, not business state: one probe round
+    # per TTL window, shared by concurrent callers (see autograder_host.readiness).
+    readiness = ReadinessSnapshot[HealthReport](ttl_from_environment(environ))
+    app.state.readiness = readiness
+
     @app.get("/health/ready", tags=["platform"])
     def ready() -> dict[str, object]:
-        reports = [module.health(contexts[module.descriptor.module]) for module in modules]
+        reports = readiness.read(
+            lambda: [module.health(contexts[module.descriptor.module]) for module in modules]
+        )
         return {
             "ready": all(report.healthy for report in reports),
             "modules": [report.__dict__ for report in reports],

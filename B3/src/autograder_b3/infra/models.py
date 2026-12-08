@@ -21,13 +21,14 @@ protection-class content.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -884,6 +885,58 @@ class QuestionVersionFailureCategory(Base):
     category_count: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
 
 
+class QuestionVersionDailyStats(Base):
+    """Per-day counters for one question version (``RQ-B-3-30`` window queries).
+
+    A windowed query used to recompute from ``b3.event_inbox`` rows, so the cost of
+    answering "how did this question do in the last 30 days" was the cost of
+    re-reading every event in the window (100k events: ~23.7 s on the 1 vCPU host).
+    This rollup holds the same integer counters at day granularity: a window is
+    answered by summing the days it fully covers, and only the at most two
+    partially covered edge days are re-read from the inbox. The numbers are the
+    same integers the inbox scan would produce, so the two paths cannot disagree.
+
+    No foreign key to ``question_versions`` for the same reason the totals tables
+    have none: an event stream stays replayable on its own.
+    """
+
+    __tablename__ = "question_version_daily_stats"
+    __table_args__ = (
+        CheckConstraint("attempt_count >= 0", name="ck_qv_daily_attempt_count"),
+        CheckConstraint("pass_known_count >= 0", name="ck_qv_daily_pass_known"),
+        CheckConstraint("pass_count >= 0", name="ck_qv_daily_pass_count"),
+        CheckConstraint("pass_count <= pass_known_count", name="ck_qv_daily_pass_le_known"),
+        CheckConstraint("unbucketed_attempt_count >= 0", name="ck_qv_daily_unbucketed"),
+        Index("idx_qv_daily_stats_day", "day"),
+        {"schema": SCHEMA},
+    )
+
+    question_version_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    attempt_count: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    pass_known_count: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    pass_count: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    unbucketed_attempt_count: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class QuestionVersionDailyBucket(Base):
+    """Per-day distribution counters (score buckets and failure categories)."""
+
+    __tablename__ = "question_version_daily_buckets"
+    __table_args__ = (
+        CheckConstraint("bucket_count >= 0", name="ck_qv_daily_bucket_count"),
+        CheckConstraint("kind IN ('score', 'failure')", name="ck_qv_daily_bucket_kind"),
+        {"schema": SCHEMA},
+    )
+
+    question_version_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(8), primary_key=True)
+    label: Mapped[str] = mapped_column(String(64), primary_key=True)
+    bucket_count: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+
+
 ALL_MODELS = (
     Question,
     QuestionVersion,
@@ -904,6 +957,8 @@ ALL_MODELS = (
     QuestionVersionStats,
     QuestionVersionScoreBucket,
     QuestionVersionFailureCategory,
+    QuestionVersionDailyStats,
+    QuestionVersionDailyBucket,
 )
 
 #: Tables the ordinary question-bank role must never read (acceptance 3-10-3).

@@ -1,4 +1,4 @@
-name: Deploy AutoGrader backend
+﻿name: Deploy AutoGrader backend
 
 on:
   push:
@@ -287,6 +287,23 @@ jobs:
             tests/test_execution_api.py::test_uploading_a_fixture_refreshes_the_content_digest \
             tests/test_versions.py::test_file_example_publishes_with_bound_fixture_digests \
             tests/test_versions.py::test_fixture_digest_mismatch_blocks_publication
+      - name: B3 statistics rollup and windowed queries (real PostgreSQL)
+        working-directory: B3
+        env:
+          B3_TEST_OWNER_URL: postgresql+psycopg://autograder_platform:ci-platform-password@127.0.0.1:5432/autograder
+          B3_TEST_APP_URL: postgresql+psycopg://autograder_b3_app:ci-b3app@127.0.0.1:5432/autograder
+          B3_TEST_INTERNAL_URL: postgresql+psycopg://autograder_b3_internal:ci-b3internal@127.0.0.1:5432/autograder
+        run: |
+          # RQ-B-3-30 window queries: the per-day rollup introduced in migration
+          # 20261208_0016 is only meaningful if a window that covers whole days never
+          # falls back to the inbox scan, so these nodes are the acceptance evidence.
+          ../MAIN/.venv/bin/python -m pytest -q \
+            tests/test_statistics_window_plan.py \
+            tests/test_statistics.py::test_time_windowed_query_agrees_with_the_full_aggregate \
+            tests/test_statistics.py::test_consuming_an_event_rolls_up_into_its_utc_day \
+            tests/test_statistics.py::test_a_window_of_whole_days_never_scans_the_inbox \
+            tests/test_statistics.py::test_a_window_with_partial_edges_scans_only_those_edges \
+            tests/test_statistics.py::test_rebuild_rewrites_the_daily_rollup
       - name: Prepare B4 signing key for the test suite
         env:
           JWT_PRIVATE_KEY_FILE: ${{ runner.temp }}/jwt-ed25519.pem

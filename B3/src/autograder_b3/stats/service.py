@@ -35,9 +35,12 @@ from .aggregator import (
     RebuildReport,
     accumulate,
     apply_event_increment,
+    read_daily_totals,
     read_totals,
+    write_absolute_daily,
     write_absolute_totals,
 )
+from .window import plan_window
 
 @dataclass(frozen=True)
 class StatisticsResult:
@@ -82,6 +85,7 @@ def rebuild_statistics(session: Session, *, now: datetime) -> RebuildReport:
     totals = accumulate(events)
     store.clear_statistics()
     write_absolute_totals(session, totals, now=now)
+    write_absolute_daily(session, events, now=now)
     return RebuildReport(event_count=len(events), version_count=len(totals), totals=totals)
 
 
@@ -92,28 +96,51 @@ def statistics_for_versions(
     from_at: datetime | None = None,
     to_at: datetime | None = None,
 ) -> Accumulator:
-    """Aggregate over ``version_ids``; windowed queries recompute from the inbox.
+    """Aggregate over ``version_ids``; windowed queries use the per-day rollup.
 
-    A windowed query walks the window in keyset pages (``inbox_rows_in_window``), so
-    peak memory is one page rather than the whole window. The aggregate itself is still
-    an integer accumulation, which is what keeps it order-independent and replayable.
+    A window is answered from ``question_version_daily_stats`` for every day it
+    fully covers, plus a raw inbox scan for the at most two days the window cuts in
+    half. The counts are the same integers a full scan would produce, so the fast
+    path cannot disagree with a replay; what changes is how many rows get read — a
+    30-day window reads ~30 rollup rows per version instead of every event in it.
     """
     if from_at is not None or to_at is not None:
-        rows = EventStoreRepository(session).inbox_rows_in_window(
-            version_ids=list(version_ids), from_at=from_at, to_at=to_at
+        return _windowed_statistics(
+            session, version_ids=version_ids, from_at=from_at, to_at=to_at
         )
-        totals: dict[UUID, Accumulator] = {}
-        for row in rows:
-            event = event_from_inbox_row(row)
-            totals.setdefault(event.question_version_id, Accumulator()).add(event)
-        merged = Accumulator()
-        for accumulator in totals.values():
-            _merge(merged, accumulator)
-        return merged
     totals = read_totals(session, version_ids)
     merged = Accumulator()
     for accumulator in totals.values():
         _merge(merged, accumulator)
+    return merged
+
+
+def _windowed_statistics(
+    session: Session,
+    *,
+    version_ids: Sequence[UUID],
+    from_at: datetime | None,
+    to_at: datetime | None,
+) -> Accumulator:
+    plan = plan_window(from_at=from_at, to_at=to_at)
+    merged = Accumulator()
+    if plan.covered is not None:
+        covered_from, covered_to = plan.covered
+        for accumulator in read_daily_totals(
+            session, version_ids, from_day=covered_from, to_day=covered_to
+        ).values():
+            _merge(merged, accumulator)
+    if plan.partial_ranges:
+        store = EventStoreRepository(session)
+        for edge_from, edge_to in plan.partial_ranges:
+            totals: dict[UUID, Accumulator] = {}
+            for row in store.inbox_rows_in_window(
+                version_ids=list(version_ids), from_at=edge_from, to_at=edge_to
+            ):
+                event = event_from_inbox_row(row)
+                totals.setdefault(event.question_version_id, Accumulator()).add(event)
+            for accumulator in totals.values():
+                _merge(merged, accumulator)
     return merged
 
 
@@ -185,4 +212,5 @@ def replay_from_envelopes(
     totals = accumulate(events)
     EventStoreRepository(session).clear_statistics()
     write_absolute_totals(session, totals, now=now)
+    write_absolute_daily(session, events, now=now)
     return RebuildReport(event_count=len(events), version_count=len(totals), totals=totals)

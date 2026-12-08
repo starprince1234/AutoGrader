@@ -711,3 +711,177 @@ def test_accumulator_is_order_independent():
     for event in reversed(events):
         second.add(event)
     assert first.to_dict() == second.to_dict()
+
+
+# --- per-day rollup (the window fast path) --------------------------------
+
+
+def _daily_rows(database, version_id):
+    from autograder_b3.infra.models import QuestionVersionDailyStats
+
+    with database.app_session() as session:
+        return list(
+            session.execute(
+                select(QuestionVersionDailyStats)
+                .where(QuestionVersionDailyStats.question_version_id == version_id)
+                .order_by(QuestionVersionDailyStats.day)
+            ).scalars()
+        )
+
+
+def test_consuming_an_event_rolls_up_into_its_utc_day(
+    database, settings, published_version, clock, clean_event_store
+):
+    _question, version = published_version
+    consumer = EvaluationCompletedConsumer(database, clock=clock)
+    consumer.handle(
+        event_envelope(
+            question_version_id=version.question_version_id,
+            is_pass=True,
+            score=90,
+            occurred_at="2026-09-15T23:30:00.000Z",
+        )
+    )
+    consumer.handle(
+        event_envelope(
+            question_version_id=version.question_version_id,
+            is_pass=False,
+            score=20,
+            failed_category="wrong_output",
+            occurred_at="2026-09-16T00:30:00.000Z",
+        )
+    )
+
+    rows = _daily_rows(database, version.question_version_id)
+    assert [(row.day.isoformat(), row.attempt_count) for row in rows] == [
+        ("2026-09-15", 1),
+        ("2026-09-16", 1),
+    ]
+    assert rows[0].pass_count == 1
+    assert rows[1].pass_known_count == 1
+
+    from autograder_b3.infra.models import QuestionVersionDailyBucket
+
+    with database.app_session() as session:
+        buckets = list(
+            session.execute(
+                select(QuestionVersionDailyBucket).where(
+                    QuestionVersionDailyBucket.question_version_id
+                    == version.question_version_id
+                )
+            ).scalars()
+        )
+    assert {(bucket.day.isoformat(), bucket.kind, bucket.label) for bucket in buckets} >= {
+        ("2026-09-16", "failure", "wrong_output")
+    }
+
+
+def test_a_window_of_whole_days_never_scans_the_inbox(
+    database, settings, published_version, clock, clean_event_store, monkeypatch
+):
+    from autograder_b3.infra.repositories import EventStoreRepository
+
+    _question, version = published_version
+    consumer = EvaluationCompletedConsumer(database, clock=clock)
+    for moment in ("2026-09-15T09:00:00.000Z", "2026-09-15T18:00:00.000Z",
+                   "2026-09-16T09:00:00.000Z"):
+        consumer.handle(
+            event_envelope(
+                question_version_id=version.question_version_id,
+                is_pass=True,
+                score=80,
+                occurred_at=moment,
+            )
+        )
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("a whole-day window must not scan the inbox")
+
+    monkeypatch.setattr(EventStoreRepository, "inbox_rows_in_window", refuse)
+
+    result = question_statistics(
+        database,
+        principal=teacher_principal(),
+        question_id=_question.question_id,
+        from_at=datetime(2026, 9, 15, tzinfo=UTC),
+        to_at=datetime(2026, 9, 16, 23, 59, 59, 999000, tzinfo=UTC),
+        now=clock(),
+    )
+
+    assert result.attempt_count == 3
+
+
+def test_a_window_with_partial_edges_scans_only_those_edges(
+    database, settings, published_version, clock, clean_event_store, monkeypatch
+):
+    from autograder_b3.infra.repositories import EventStoreRepository
+
+    _question, version = published_version
+    consumer = EvaluationCompletedConsumer(database, clock=clock)
+    moments = [
+        "2026-09-15T22:00:00.000Z",
+        "2026-09-16T01:00:00.000Z",
+        "2026-09-16T12:00:00.000Z",
+        "2026-09-17T01:00:00.000Z",
+    ]
+    for moment in moments:
+        consumer.handle(
+            event_envelope(
+                question_version_id=version.question_version_id,
+                is_pass=True,
+                score=80,
+                occurred_at=moment,
+            )
+        )
+
+    calls: list[tuple] = []
+    original = EventStoreRepository.inbox_rows_in_window
+
+    def spy(self, **kwargs):
+        calls.append((kwargs.get("from_at"), kwargs.get("to_at")))
+        return original(self, **kwargs)
+
+    monkeypatch.setattr(EventStoreRepository, "inbox_rows_in_window", spy)
+
+    result = question_statistics(
+        database,
+        principal=teacher_principal(),
+        question_id=_question.question_id,
+        from_at=datetime(2026, 9, 16, tzinfo=UTC),
+        to_at=datetime(2026, 9, 16, 23, 0, tzinfo=UTC),
+        now=clock(),
+    )
+
+    # Day 16 is only partially covered on its right edge, so exactly one raw scan of
+    # (2026-09-16T00:00Z, 2026-09-16T23:00Z) is expected and both events count.
+    assert result.attempt_count == 2
+    assert calls == [(datetime(2026, 9, 16, tzinfo=UTC), datetime(2026, 9, 16, 23, 0, tzinfo=UTC))]
+
+
+def test_rebuild_rewrites_the_daily_rollup(
+    database, settings, published_version, clock, clean_event_store
+):
+    from sqlalchemy import text
+
+    _question, version = published_version
+    consumer = EvaluationCompletedConsumer(database, clock=clock)
+    for moment in ("2026-09-15T09:00:00.000Z", "2026-09-16T09:00:00.000Z"):
+        consumer.handle(
+            event_envelope(
+                question_version_id=version.question_version_id,
+                is_pass=True,
+                score=70,
+                occurred_at=moment,
+            )
+        )
+
+    with database.app_session() as session:
+        session.execute(text("DELETE FROM b3.question_version_daily_stats"))
+        session.execute(text("DELETE FROM b3.question_version_daily_buckets"))
+        session.commit()
+
+    with database.app_session() as session:
+        rebuild_statistics(session, now=clock())
+
+    rows = _daily_rows(database, version.question_version_id)
+    assert sum(row.attempt_count for row in rows) == 2

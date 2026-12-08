@@ -128,7 +128,8 @@ def clean_event_store(owner_engine) -> None:
             text(
                 "TRUNCATE b3.event_inbox, b3.event_outbox, b3.consumption_counters, "
                 "b3.question_version_stats, b3.question_version_score_buckets, "
-                "b3.question_version_failure_categories"
+                "b3.question_version_failure_categories, "
+                "b3.question_version_daily_stats, b3.question_version_daily_buckets"
             )
         )
 

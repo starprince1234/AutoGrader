@@ -1,0 +1,83 @@
+name: Benchmark B3 statistics
+
+# Manual only: seeds 100k de-identified events into a throwaway PostgreSQL and
+# measures the three statistics read paths. It is not part of the deploy gate —
+# the numbers it prints go into the RQ-B-3-30 performance evidence, and running
+# it on every push would add minutes for no gate value.
+on:
+  workflow_dispatch:
+    inputs:
+      events:
+        description: "Number of seeded events"
+        required: false
+        default: "100000"
+      versions:
+        description: "Number of question versions"
+        required: false
+        default: "100"
+      repeats:
+        description: "Measurement repeats"
+        required: false
+        default: "3"
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: autograder
+          POSTGRES_USER: autograder_platform
+          POSTGRES_PASSWORD: bench-platform-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U autograder_platform -d autograder"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
+        with:
+          version: 0.13.1
+          enable-cache: true
+          cache-dependency-glob: MAIN/uv.lock
+      - name: Install the backend workspace
+        run: uv sync --project MAIN --all-groups --extra modules --locked
+      - name: Install the PostgreSQL client
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+      - name: Create the least-privilege roles and schemas
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: autograder_platform
+          PGPASSWORD: bench-platform-password
+          PGDATABASE: autograder
+          AUTOGRADER_B2_DB_PASSWORD: bench-b2
+          AUTOGRADER_B3_APP_DB_PASSWORD: bench-b3app
+          AUTOGRADER_B3_INTERNAL_DB_PASSWORD: bench-b3internal
+          AUTOGRADER_B4_DB_PASSWORD: bench-b4
+        run: |
+          psql --username "$PGUSER" --dbname "$PGDATABASE" --set ON_ERROR_STOP=1 \
+            -v b2_password="$AUTOGRADER_B2_DB_PASSWORD" \
+            -v b3_app_password="$AUTOGRADER_B3_APP_DB_PASSWORD" \
+            -v b3_internal_password="$AUTOGRADER_B3_INTERNAL_DB_PASSWORD" \
+            -v b4_password="$AUTOGRADER_B4_DB_PASSWORD" \
+            -f MAIN/infra/postgres/init.sql
+      - name: Migrate B3
+        working-directory: B3
+        env:
+          DATABASE_URL: postgresql+psycopg://autograder_platform:bench-platform-password@127.0.0.1:5432/autograder
+        run: ../MAIN/.venv/bin/python -m alembic upgrade head
+      - name: Seed and measure
+        working-directory: B3
+        env:
+          DATABASE_URL: postgresql+psycopg://autograder_platform:bench-platform-password@127.0.0.1:5432/autograder
+        run: |
+          ../MAIN/.venv/bin/python scripts/benchmark_statistics.py \
+            --events "${{ inputs.events }}" \
+            --versions "${{ inputs.versions }}" \
+            --repeats "${{ inputs.repeats }}" \
+            --url "$DATABASE_URL"

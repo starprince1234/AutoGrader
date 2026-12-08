@@ -49,6 +49,8 @@ from .models import (
     QuestionAsset,
     QuestionDraftGeneration,
     QuestionVersion,
+    QuestionVersionDailyBucket,
+    QuestionVersionDailyStats,
     QuestionVersionFailureCategory,
     QuestionVersionScoreBucket,
     QuestionVersionStats,
@@ -1547,6 +1549,8 @@ class EventStoreRepository:
         }
 
     def clear_statistics(self) -> None:
+        self.session.execute(delete(QuestionVersionDailyBucket))
+        self.session.execute(delete(QuestionVersionDailyStats))
         self.session.execute(delete(QuestionVersionFailureCategory))
         self.session.execute(delete(QuestionVersionScoreBucket))
         self.session.execute(delete(QuestionVersionStats))

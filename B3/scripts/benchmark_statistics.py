@@ -55,7 +55,11 @@ from autograder_b3.infra.models import (
     QuestionVersionScoreBucket,
     QuestionVersionStats,
 )
-from autograder_b3.stats.aggregator import Accumulator, write_absolute_totals
+from autograder_b3.stats.aggregator import (
+    Accumulator,
+    write_absolute_daily,
+    write_absolute_totals,
+)
 from autograder_b3.stats.service import statistics_for_versions
 from autograder_b3.infra.repositories import WINDOW_PAGE_SIZE
 
@@ -134,15 +138,19 @@ def seed(session: Session, *, total_events: int, version_count: int) -> tuple[li
 def _fill_preaggregated(session: Session, *, version_ids: list[uuid.UUID], now: datetime) -> None:
     """Populate the pre-aggregated tables the way the consumer would."""
     totals: dict[uuid.UUID, Accumulator] = {}
+    events = []
     for version_id in version_ids:
         accumulator = Accumulator()
         rows = session.execute(
             select(EventInbox).where(EventInbox.question_version_id == version_id)
         ).scalars()
         for inbox_row in rows:
-            accumulator.add(event_from_inbox_row(inbox_row))
+            event = event_from_inbox_row(inbox_row)
+            events.append(event)
+            accumulator.add(event)
         totals[version_id] = accumulator
     write_absolute_totals(session, totals, now=now)
+    write_absolute_daily(session, events, now=now)
     session.commit()
 
 
@@ -208,6 +216,7 @@ def main() -> int:
 
     preaggregated: list[tuple[float, int]] = []
     windowed: list[tuple[float, int]] = []
+    windowed_partial: list[tuple[float, int]] = []
     unbounded: list[tuple[float, int]] = []
 
     for _ in range(arguments.repeats):
@@ -226,6 +235,19 @@ def main() -> int:
             )
             windowed.append((elapsed, peak))
             assert result.attempt_count == arguments.events, result.attempt_count
+
+        # Same window shifted half a day inward: both edges now cut a calendar day, so
+        # this is the worst case the rollup design still has to scan raw.
+        partial_from = from_at + timedelta(hours=12)
+        partial_to = to_at - timedelta(hours=12)
+        with factory() as session:
+            elapsed, peak, result = measure(
+                lambda pf=partial_from, pt=partial_to: statistics_for_versions(
+                    session, version_ids=version_ids, from_at=pf, to_at=pt
+                )
+            )
+            windowed_partial.append((elapsed, peak))
+            assert 0 < result.attempt_count <= arguments.events, result.attempt_count
 
         with factory() as session:
             elapsed, peak, count = measure(
@@ -259,9 +281,16 @@ def main() -> int:
         "no time window: reads b3.question_version_stats and its bucket tables",
     )
     summarize(
-        "windowed_bounded",
+        "windowed_rollup",
         windowed,
-        f"from/to window recomputed from event_inbox in {WINDOW_PAGE_SIZE}-row keyset pages",
+        "from/to window covering whole days: answered from "
+        "b3.question_version_daily_stats (+ its daily buckets), no inbox scan",
+    )
+    summarize(
+        "windowed_partial_edges",
+        windowed_partial,
+        "same window shifted half a day: the two cut days are re-read from event_inbox "
+        f"in {WINDOW_PAGE_SIZE}-row keyset pages, everything between them comes from the rollup",
     )
     summarize(
         "windowed_one_statement",
@@ -272,7 +301,7 @@ def main() -> int:
 
     ratio = (
         results["methods"]["windowed_one_statement"]["median_peak_bytes"]
-        / max(results["methods"]["windowed_bounded"]["median_peak_bytes"], 1)
+        / max(results["methods"]["windowed_rollup"]["median_peak_bytes"], 1)
     )
     results["peak_ratio_one_statement_over_bounded"] = round(ratio, 2)
     print(f"\npeak memory ratio (one statement / bounded pages) = {ratio:.1f}x")
