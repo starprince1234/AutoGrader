@@ -53,9 +53,14 @@ uv run alembic upgrade head    # 迁移验证（空库从零执行）
 测试规模与归属（实测口径）：`tests/` 下 **29** 个 `test_*.py` 测试模块（`tests/**/*.py` 共 33 个文件，
 其余为夹具/辅助），全量收集 **1143** 项（+1 条模块级 skip = `1134 passed, 9 skipped, 1 xfailed` 的 1144）。
 用例目录见 [cases.md](cases.md)；`tests/test_plugin.py` 只是插件骨架冒烟，**并非**"唯一存在的测试"。**未执行项**
-（真实 IMAP/TLS、跨进程并发上限、MAIN 侧 worker/scheduler 驱动）逐条登记在
+（外部邮箱服务接入、跨进程并发上限、MAIN 侧 worker/scheduler 驱动）逐条登记在
 [../phases/active/phase-01-implementation.md](../phases/active/phase-01-implementation.md)，
 不因本文写"可执行"而消失。
+
+> **2026-12-08 更正**：**IMAP over TLS 已覆盖**——`tests/imap_fixture.py` 支持传入 `SSLContext`，
+> `tests/test_imap_tls.py` 走真实 TLS 握手（登录、SELECT、UID SEARCH、UID FETCH），并验证
+> "不信任自签证书时必须失败"；客户端新增 `B2_IMAP_SSL_CA_FILE`（只替换信任锚，校验不可关闭）。
+> 仍未覆盖的是**真实外部邮箱**的账号策略与网络链路，属部署验收。
 
 > **读数快照说明（本节表格里的数字是当时的读数，不要改写成最新值）**：改写会抹掉历史，也会让"哪一批
 > 改变了什么"无从对照。**当前读数由 MAIN 的台账持有**：`MAIN/.runtime/evidence/B2.json`，由
@@ -66,3 +71,18 @@ uv run alembic upgrade head    # 迁移验证（空库从零执行）
 ## 用例目录
 
 可执行用例清单（用例 ID / 目标 RQ / 层次 / 前置 / 步骤 / 期望 / 是否存在）见 [cases.md](cases.md)。
+
+
+## 按文件独立跑的测试债（2026-12-08 实测：真实 PostgreSQL 17 + NATS，每个文件一个进程）
+
+`full-suites` 工作流的结果是：**绝大多数文件全绿，3 个文件仍有失败**（共 17 例）。失败集中在
+CHG-0032（作业模型：提交必须带 `assignment_id`、答案文件必须是单个 `.txt`、成绩/评语要查 B4 选课）
+之后没有同步更新的测试上，不是产品回归的证据。清单留在本表，避免"全绿"的口头结论掩盖真实状态：
+
+| 文件 | 失败特征 | 判断 |
+|---|---|---|
+| `test_group_acceptance_probe.py`（13） | 仍按旧模型提交 `main.py` 且允许一次多文件；现要求"单个 `.txt` + `assignment_id`" | 探针是旧模型的验收脚本，应按现行提交契约重写或退役 |
+| `test_logging_pipeline.py`（3） | 构造 `build_b2_runtime` 时没有 B4 身份/选课桩，`POST /submissions` 与成绩导出在选课查询处 `URLError` → 503 | 补 B4 桩（与 `test_grades_query_export.py` 同款 `FakeAuthorizationDirectory`） |
+| `test_commentary_track.py`（1） | 同上：`/grades/export` 的选课查询缺桩 | 同上 |
+
+处理原则：先把测试改到与现行契约一致；确认属于产品缺陷的改实现，不为"绿"改断言。
