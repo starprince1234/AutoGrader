@@ -78,7 +78,10 @@ jobs:
           B2_TEST_DATABASE_URL: postgresql+psycopg://autograder_platform:full-platform-password@127.0.0.1:5432/autograder
           B4_MODULE_ROOT: ${{ github.workspace }}
           NATS_URL: nats://127.0.0.1:4222
-        run: ../MAIN/.venv/bin/python -m pytest -q 2>&1 | tail -40
+        # pipefail: a red suite must fail the job even though the output is trimmed.
+        run: |
+          set -o pipefail
+          ../MAIN/.venv/bin/python -m pytest -q 2>&1 | tail -60
       - name: B3 full suite (real PostgreSQL + NATS)
         if: always()
         working-directory: B3
@@ -88,4 +91,7 @@ jobs:
           B3_TEST_INTERNAL_URL: postgresql+psycopg://autograder_b3_internal:full-b3internal@127.0.0.1:5432/autograder
           B3_TEST_NATS_URL: nats://127.0.0.1:4222
           NATS_URL: nats://127.0.0.1:4222
-        run: ../MAIN/.venv/bin/python -m pytest -q 2>&1 | tail -40
+        # pipefail: a red suite must fail the job even though the output is trimmed.
+        run: |
+          set -o pipefail
+          ../MAIN/.venv/bin/python -m pytest -q 2>&1 | tail -60
