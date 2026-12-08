@@ -67,6 +67,38 @@ def upgrade() -> None:
     )
 
     _backfill()
+    _grant_privileges()
+
+
+def _grant_privileges() -> None:
+    """DML on the rollup tables for the two application roles, when they exist.
+
+    ``0002`` grants only ``SELECT`` through the default privileges; the consumer and
+    the rebuild write here, so the write privilege is issued explicitly for the new
+    tables. Same guard as the earlier migrations: a database provisioned with other
+    role names is skipped instead of failing.
+    """
+    op.execute(
+        """
+        DO $$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'autograder_b3_app') THEN
+                GRANT SELECT, INSERT, UPDATE, DELETE ON
+                    b3.question_version_daily_stats,
+                    b3.question_version_daily_buckets
+                    TO autograder_b3_app;
+            END IF;
+
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'autograder_b3_internal') THEN
+                GRANT SELECT, INSERT, UPDATE, DELETE ON
+                    b3.question_version_daily_stats,
+                    b3.question_version_daily_buckets
+                    TO autograder_b3_internal;
+            END IF;
+        END
+        $$;
+        """
+    )
 
 
 def _backfill() -> None:
