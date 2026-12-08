@@ -370,6 +370,23 @@ jobs:
           ../MAIN/.venv/bin/python -m pytest -q \
             tests/test_database.py -k "not backup"
 
+      - name: B4 dead-letter topology on real NATS JetStream
+        working-directory: B4
+        env:
+          B4_TEST_DATABASE_URL: postgresql+psycopg://autograder_b4:ci-b4@127.0.0.1:5432/autograder
+          B4_TEST_ADMIN_DATABASE_URL: postgresql+psycopg://autograder_platform:ci-platform-password@127.0.0.1:5432/autograder
+          B4_TEST_NATS_URL: nats://127.0.0.1:4222
+          JWT_PRIVATE_KEY_FILE: ${{ runner.temp }}/jwt-ed25519.pem
+          B4_MODULE_ROOT: ${{ github.workspace }}
+        run: |
+          # The DLQ is an infrastructure concern: a dead-letter stream watches the
+          # MAX_DELIVERIES and MSG_TERMINATED advisories and records the retained original
+          # in b4.dlq_messages. This asserts that topology against the real broker; the B3
+          # consumer suite asserts the other half — a rejected envelope is never acked, so
+          # it can exhaust max_deliver and terminate into that stream.
+          ../MAIN/.venv/bin/python -m pytest -q tests/test_messaging.py \
+            -k "dead_letter or provisioning or stream_and_consumer or broker_health"
+
       # ------------------------------------------------------------------ end-to-end
       # The module suites above prove each boundary against real PostgreSQL. This block
       # starts the composed host (B2+B3+B4 in one process) and drives the whole teacher ->
