@@ -86,9 +86,11 @@ def plan_window(*, from_at: datetime | None, to_at: datetime | None) -> WindowPl
         if end_bound >= start + DAY - DAY_RESOLUTION:
             covered_to = day
         else:
+            # `to` is inclusive, so the instant named by the bound is itself inside the
+            # window: a bound at midnight still includes `day` 00:00:00.000 exactly,
+            # which is why the edge range covers [day start, bound] and not less.
             covered_to = day - DAY
-            if end_bound > start:
-                partial.append((start, end_bound))
+            partial.append((start, end_bound))
 
     if covered_from is not None and covered_to is not None and covered_from > covered_to:
         return WindowPlan(covered=None, partial_ranges=tuple(partial))

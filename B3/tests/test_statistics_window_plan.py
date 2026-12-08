@@ -61,10 +61,11 @@ def test_an_open_start_means_every_day_before_the_end_is_covered() -> None:
     assert plan.partial_ranges == ((at(D2), at(D2, 10)),)
 
 
-def test_an_open_start_at_midnight_leaves_no_partial_day() -> None:
+def test_an_open_start_at_midnight_keeps_the_inclusive_bound_instant() -> None:
     plan = plan_window(from_at=None, to_at=at(D2))
     assert plan.covered == (None, D1)
-    assert plan.partial_ranges == ()
+    # `to` is inclusive: the single instant D2 00:00 is still inside the window.
+    assert plan.partial_ranges == ((at(D2), at(D2)),)
 
 
 def test_an_open_end_covers_every_day_after_the_start() -> None:

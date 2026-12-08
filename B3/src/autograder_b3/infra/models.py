@@ -907,7 +907,7 @@ class QuestionVersionDailyStats(Base):
         CheckConstraint("pass_count >= 0", name="ck_qv_daily_pass_count"),
         CheckConstraint("pass_count <= pass_known_count", name="ck_qv_daily_pass_le_known"),
         CheckConstraint("unbucketed_attempt_count >= 0", name="ck_qv_daily_unbucketed"),
-        Index("idx_qv_daily_stats_day", "day"),
+        Index("ix_qv_daily_stats_day", "day"),
         {"schema": SCHEMA},
     )
 

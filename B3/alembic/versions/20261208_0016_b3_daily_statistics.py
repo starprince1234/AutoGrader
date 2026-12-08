@@ -48,7 +48,7 @@ def upgrade() -> None:
         schema=SCHEMA,
     )
     op.create_index(
-        "idx_qv_daily_stats_day",
+        "ix_qv_daily_stats_day",
         "question_version_daily_stats",
         ["day"],
         schema=SCHEMA,
@@ -132,5 +132,5 @@ def _backfill() -> None:
 
 def downgrade() -> None:
     op.drop_table("question_version_daily_buckets", schema=SCHEMA)
-    op.drop_index("idx_qv_daily_stats_day", table_name="question_version_daily_stats", schema=SCHEMA)
+    op.drop_index("ix_qv_daily_stats_day", table_name="question_version_daily_stats", schema=SCHEMA)
     op.drop_table("question_version_daily_stats", schema=SCHEMA)
