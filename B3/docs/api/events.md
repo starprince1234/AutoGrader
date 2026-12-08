@@ -42,7 +42,7 @@
 - `score_distribution`：`score / max_score` 的 20 分带（`0-19`/`20-39`/`40-59`/`60-79`/`80-100`）；事件自带 `score_bucket` 时以其为准；缺 `max_score` 时计入 `unbucketed_attempt_count` 而**不猜测**。
 - `failure_category_distribution`：`failed_category` 计数。
 - **不提供**：独立作答人数、平均分、任何逐学生明细（事件禁止 `student_id`，DTO 无对应字段 → [CHG-B3-0003](../contracts/changes/CHG-B3-0003-distinct-student-statistic.md)）。B3 **不**从 `submission_id` 反推人数——那是把伪名当身份用。
-- 时间窗查询（`from`/`to`）从 `event_inbox` 按 `occurred_at` **keyset 分页**（每页 1000 行，硬上限 100 万行）重算，与全量预聚合路径**结果一致**（测试断言）。超上限返回 `422 stats-window-too-large`，**不静默截断**。
+- 时间窗查询（`from`/`to`）按 UTC 日切分：整日覆盖的部分读 `question_version_daily_stats` 与 `question_version_daily_buckets` 日汇总，只有被窗口切开的边界日才从 `event_inbox` 按 `occurred_at` **keyset 分页**（每页 1000 行，硬上限 100 万行）回扫，与全量预聚合路径**结果一致**（测试断言）。超上限返回 `422 stats-window-too-large`，**不静默截断**。
 - **消费健康**：每次投递（含**从不进 inbox** 的拒收）都写入 `b3.consumption_counters`。四态 `idle` / `consuming` / `degraded` / `unknown` 由 `plugin.health()` 并入 `HealthReport.detail`（B4 readiness 透出），`python -m autograder_b3.consumer_cli --health` 输出 JSON 并以退出码表达状态。
 
 ## 幂等与顺序假设
@@ -56,4 +56,4 @@
 1. `B3Module.descriptor.events` 是扁平元组且**不区分方向**（它承载 `module.yaml` 的 publishes ∪ subscribes，两个事件都在其中）；`module.yaml` 才是带方向的权威。宿主目前无法校验事件方向（SDK 已知缺口，`../../../MAIN/docs/adr/ADR-0003`）。B3 的处理：**以 `module.yaml` 为准**，不发明第二套约定（那会变成兼容层），并在 `docs/architecture/overview.md` 与本文件如实记录。
 2. `is_pass` 字段名**已裁决为权威名**（`CHG-B3-0003`）：`MAIN/contracts/examples/event-evaluation-completed.json` 现含 `score` / `max_score` / `is_pass`，B3 的聚合按 `is_pass` 计通过率、按 `score` + `max_score` 分桶。若 B2 实际发布其它名字，B3 会**拒收并进 DLQ**，不会静默漏统计。
 3. **健康面只有"状态"，没有"曾经跑过"的证明**：`b3.consumption_counters` 能区分空闲与拒收，但本环境没有 NATS，`event_inbox = 0` 仍是真实环境里的当前状态——它**不构成链路联调的证据**。
-4. 窗口统计的性能：10 万事件量级已实测，预聚合路径 0.044 s，窗口路径 23.8 s（**未达标**），见 [../phases/active/phase-03-quality-attestation-and-bounded-statistics.md](../phases/active/phase-03-quality-attestation-and-bounded-statistics.md)。
+4. 窗口统计的性能：10 万事件量级已实测（CI，真实 PostgreSQL 17，3 次中位）——预聚合 0.031 s / 0.67 MiB，整日窗口 0.035 s / 0.89 MiB，边界日 0.508 s / 3.92 MiB；改造前同窗口的单条无界语句为 7.708 s / 256.47 MiB。旧形态的 23.8 s 读数见 [Phase 03](../phases/active/phase-03-quality-attestation-and-bounded-statistics.md)，已不再适用于当前实现。

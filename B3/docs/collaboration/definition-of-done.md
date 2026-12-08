@@ -2,11 +2,11 @@
 
 "一项需求算完成"的检查清单。每条给出**可核验动作**；任何一条不满足都不得标 `已完成`。
 
-当前状态（2026-09-18，[Phase 04](../phases/active/phase-04-quality-surfaces.md)）：**除末节"仍然未满足的 DoD 项"外，其余条目全部满足**；末节列出的是跨模块项与一项未达标的性能验收（`RQ-B-3-30` 验收 5）。证据见该阶段记录（Phase 01 的原始证据见 [../phases/active/phase-01-question-bank-and-packages.md](../phases/active/phase-01-question-bank-and-packages.md)）。
+当前状态（2026-12-08，[Phase 04](../phases/active/phase-04-quality-surfaces.md)）：**除末节"仍然未满足的 DoD 项"列出的跨模块环境项外，其余条目全部满足**；`RQ-B-3-30` 验收 5 已随按日预聚合达成。证据见该阶段记录（Phase 01 的原始证据见 [../phases/active/phase-01-question-bank-and-packages.md](../phases/active/phase-01-question-bank-and-packages.md)）。
 
 > 本文件在 2026-09-18 做过一次**陈旧判据修正**：若干核验行写的是各自当时的事实，其后证据变了而文字没变。
 > 修正只改"判据为什么成立/不成立"，**没有**把任何一条从"未满足"改成"满足"——特别是
-> `RQ-B-3-30` 验收 5 至今仍未达标（窗口路径 23.8 s）。理由与实测见
+> `RQ-B-3-30` 验收 5 已随按日预聚合达成（整日窗口 0.035 s / 0.89 MiB、边界日 0.508 s / 3.92 MiB，CI 实测）；改造前 23.8 s 的读数作为历史基线保留在
 > [Phase 03](../phases/active/phase-03-quality-attestation-and-bounded-statistics.md)。
 
 ## 代码
@@ -70,5 +70,5 @@
 | 三类 adapter 的"端到端证据链" | 未满足（⚠ B2 联调） | 需要 B2 runner 实际执行；B3 只产出 package 与摘要 |
 | 事件消费的真实 durable consumer / DLQ | 未满足 | 需要 B4 提供 NATS JetStream |
 | B4 真实 JWKS 端点验签 | 未满足 | 需要 B4 服务；验签逻辑本身已用真实 RS256 测过 |
-| 统计在 10 万事件量级可用 | 未满足（**基准已实测，窗口路径不达标**） | 基准**已做**：预聚合路径在 10 万量级下可用，而带时间窗的路径耗时属"不可用于交互式查询"，故不满足的是**性能结论**，不再是"缺证据"。补救（窗口求和下推 SQL、或按时间桶预聚合）不需要改契约。实测方法与原始输出见 [Phase 03](../phases/active/phase-03-quality-attestation-and-bounded-statistics.md)；面向教师/运维的结论摘要见 [../README.md](../README.md) 与 [../architecture/overview.md](../architecture/overview.md)。本表不复述数值 |
+| 统计在 10 万事件量级可用 | **已满足** | 迁移 `20261208_0016` 引入按日预聚合：整日覆盖的窗口只读日汇总（0.035 s / 0.89 MiB），仅边界日按 keyset 回扫（0.508 s / 3.92 MiB），CI 以 10 万事件实测；CI 用例断言整日窗口不触发 inbox 扫描。改造前读数见 [Phase 03](../phases/active/phase-03-quality-attestation-and-bounded-statistics.md) |
 | 冷启动验收（Linux） | 未满足 | 属 MAIN 的 Linux 验收流程 |

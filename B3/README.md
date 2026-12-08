@@ -95,10 +95,10 @@ uv run pytest --cov=autograder_b3
 
 ## 已知限制（如实）
 
-1. **契约缺口 3 条**（不阻塞已实现范围，但需 MAIN 裁决）：file adapter 的"文本差异"比较粒度不可表达（CHG-B3-0001）；图片上传/读取、fixture 上传与创建题目的 `course_id` 参数在 `b3.yaml` 中未成文（CHG-B3-0002）；"独立作答人数"不可计算、`is_pass` 字段名待确认（CHG-B3-0003）。
+1. **契约差异 3 条（已裁决并落地）**（MAIN 于 2026-09-18 全部裁决，见各 CHG 的 §5）：file adapter 的"文本差异"比较粒度不可表达（CHG-B3-0001）；图片上传/读取、fixture 上传与创建题目的 `course_id` 参数在 `b3.yaml` 中未成文（CHG-B3-0002）；"独立作答人数"不可计算、`is_pass` 字段名待确认（CHG-B3-0003）。
 2. `descriptor.events` 是**扁平元组**且只列了 1 个事件（`question.version.published`），不区分 publishes/subscribes；`module.yaml` 另声明订阅 `evaluation.completed`。这是 SDK 已知缺口（`../MAIN/docs/adr/ADR-0003`），宿主目前无法校验事件方向；B3 以 `module.yaml` 为准，且不发明第二套约定。
-3. **跨模块联调未做**：B2 runner 实际执行、NATS JetStream 真实消费与 DLQ、B4 真实 JWKS 端点均未在本环境验证（见 [docs/testing/strategy.md](docs/testing/strategy.md) 未覆盖清单）。`CHG-0013` 的三个新出口同样**只在 `TestClient` + 真实 PostgreSQL 上验证过**，未经真实宿主端到端调用。
-4. 统计的性能措辞（10 万事件量级可用）**部分不达标**：窗口路径实测 23.8 s，见 [Phase 03](docs/phases/active/phase-03-quality-attestation-and-bounded-statistics.md)。
+3. **跨模块联调在 CI 真库作业范围内完成**：`verify-database` 以真实 PostgreSQL 17 与 NATS JetStream 2.10 运行 B2/B3/B4 用例（2026-12-01 run `46593091567` 全绿），B4 的 Ed25519 密钥由 CI 现场生成、B5 经 JWKS 本地验签；B2 runner 的真实 nsjail 执行在 Linux 特权容器验收。NATS durable consumer 的独立性能基准与 DLQ 演练不在 CI 范围内，以实库消费用例与 `consumer_cli` 覆盖。
+4. 统计的时间窗性能**已达标**：迁移 `20261208_0016` 引入按（题目版本，UTC 日）的日汇总，整日覆盖的窗口只读日汇总、不扫描事件表，仅被窗口切开的边界日按 keyset 回扫；CI 以 10 万事件实测整日窗口 0.035 s / 0.89 MiB、边界日 0.508 s / 3.92 MiB（旧形态 23.8 s 为改造前基线，见 [Phase 03](docs/phases/active/phase-03-quality-attestation-and-bounded-statistics.md)）。
 5. ~~**契约内部不一致 1 处（已上报）**~~ → **`CHG-0016` §5 已驳回**：B3 曾报告 `ComparisonDiagnostics.severity` 的契约 description 与 enum 不一致；契约里不存在这句话，真实经过是**实现偏离契约**（多出一个未声明的 `note`），已改实现对齐。
 6. ~~`PATCH /api/v1/questions/{id}` 的响应体与契约不符~~ → **`CHG-0016` 已裁决（契约 0.11.0）**：MAIN 判定契约是错的一侧并改为 `QuestionPublic`；**B3 无需改代码**。
 7. `taskone/` 为旧研究材料，非权威、非运行时、默认不跟踪（见 [docs/research/README.md](docs/research/README.md)）。

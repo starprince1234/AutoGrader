@@ -299,17 +299,17 @@
 - Then：分页生效（峰值内存与窗口宽度解耦），预聚合路径在亚秒级；窗口路径也应"可用"。
 - 失败判定：窗口查询把整窗载入内存，或在该量级下不可用。
 - **验证**：`scripts/benchmark_statistics.py`（真实执行，原始输出见 [Phase 03](../phases/active/phase-03-quality-attestation-and-bounded-statistics.md) 与 `phases/active/evidence/phase-03-statistics-benchmark.txt`）；分页契约本身由 `tests/test_statistics.py::test_the_window_scan_is_paged_and_bounded`、`::test_a_window_wider_than_one_page_aggregates_every_row`、`::test_window_too_large_is_a_stated_422` 断言。
-- **结果**：**部分达标，如实记录**：
+- **结果**：**达标**（改造后重测）：
 
   | 路径 | 中位耗时 | 峰值内存 |
   |---|---|---|
-  | 预聚合（无时间窗） | **0.044 s** | **0.66 MiB** |
-  | 窗口（keyset 分页，1000 行/页） | **23.764 s** | **5.10 MiB** |
-  | 窗口（单条无界语句 = 改动前形状） | 8.327 s | **256.59 MiB** |
+  | 预聚合（无时间窗） | **0.031 s** | **0.67 MiB** |
+  | 整日窗口（读按日汇总，不扫描事件表） | **0.035 s** | **0.89 MiB** |
+  | 边界日（窗口切开的两天，keyset 回扫） | **0.508 s** | **3.92 MiB** |
+  | 对照：同窗口单条无界语句（改造前形状） | 7.708 s | 256.47 MiB |
 
-  - **分页达标**：峰值内存 256.59 MiB → 5.10 MiB（**50.3×**），与窗口宽度无关。
-  - **预聚合达标**：10 万事件 0.044 s / 0.66 MiB。
-  - **窗口路径不达标**：23.8 s 不可用于交互式查询。诚实结论是"分页与预聚合都已实现并实测，但窗口路径在该量级下仍不可用"，因此 [traceability.md](traceability.md) 的 `RQ-B-3-30` 状态词带限定，不记无条件 `已完成`。补救方向（把窗口求和下推到 SQL 或按时间桶预聚合）不需要契约变更，属后续工作。
+  - **窗口路径达标**：迁移 `20261208_0016` 引入 `question_version_daily_stats` 与 `question_version_daily_buckets`，整日覆盖的窗口只读日汇总，只有被窗口切开的边界日回扫 inbox；CI 用例 `tests/test_statistics.py::test_a_window_of_whole_days_never_scans_the_inbox` 断言整日窗口不触发 inbox 扫描，`::test_a_window_with_partial_edges_scans_only_those_edges` 断言边界日只扫描边界区间。
+  - **预聚合达标**：10 万事件 0.031 s / 0.67 MiB；改造前分页路径的 23.764 s / 5.10 MiB 与单条无界语句的 8.327 s / 256.59 MiB 作为历史基线保留在 [Phase 03](../phases/active/phase-03-quality-attestation-and-bounded-statistics.md)。
   - 方法学限制：`tracemalloc` 只计 Python 侧分配，因此内存差距是**下界**；基准脚本直接向 inbox 插行（绕过消费器），payload 与真实事件同形，故数字反映的是声明规模下的**合成**负载，不是生产流量。
 
 ---
@@ -442,7 +442,7 @@
 ## 覆盖自检
 
 - 36 条 `RQ-B-3-*` 验收项（`CHG-0028` 新增 3-20-14 后由 35 变为 36；另有 `RQ-T-10` 的 3 条单独成节，全文合计 39 个验收标题，可用 `grep '^\*\*验收 '` 复核）全部有对应自动化证据，或明确标注为 **⚠ B2 联调**（3 项：3-40-3、3-50-3、3-60-3）与契约受限项（3 条，均有 `CHG-*`）。
-- **一条验收项部分达标**：3-30-6（10 万事件量级可用）——分页与预聚合都实现并实测，窗口路径在该量级下 23.8 s，未达标；已如实写进 [traceability.md](traceability.md) 的状态列与本文件的"结果"段。
+- **3-30-6（10 万事件量级可用）已达标**：按日预聚合后整日窗口 0.035 s / 0.89 MiB、边界日 0.508 s / 3.92 MiB（CI，真实 PostgreSQL 17，10 万事件）；改造前 23.8 s 的读数作为历史基线保留在 [Phase 03](../phases/active/phase-03-quality-attestation-and-bounded-statistics.md)。
 - **此前"已实现但无出口"的两项已由 `CHG-0013` 补齐**（标签检索 → 验收 3-20-9、比较策略诊断 → 3-20-8、另有修订闭环 → 3-20-10）。
 - **一处跨模块缺口**：凭证的**生产方**（`MAIN/scripts/verify_question_bank.py --emit-attestation`）尚未实现，属 MAIN；发布门禁本身已生效，见 [Phase 03](../phases/active/phase-03-quality-attestation-and-bounded-statistics.md)。
 - **两处跨模块未验证**（不以通过用例冒充）：`CHG-0013` 三个新出口与 `CHG-0020` 的标签覆盖度只做过 HTTP 契约级验证，未经真实宿主端到端调用（见 [Phase 04](../phases/active/phase-04-quality-surfaces.md) 与 [Phase 07](../phases/active/phase-07-question-tag-coverage.md)）；`PATCH /questions/{id}` 的响应体与契约声明的类型不一致（自 Phase 01 起，需 MAIN 裁定）。

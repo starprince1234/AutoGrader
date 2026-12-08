@@ -31,7 +31,7 @@
 | RQ-B-3-20 题库维护 + 不可变版本 + 目标化 assignment（`target`） | `已完成` | `tests/test_versions.py`（应用层 409 + 触发器 23001、目标存储与拒绝）、`tests/test_assignments_api.py`（目标创建 / 越权与重复 id 422 / 校验不可用 503 / 学生按目标收窄 / 通知带目标 / B4 实时授权） |
 | RQ-B-3-20 发布前置参考答案凭证（CHG-0008） | `已完成` | `tests/test_versions.py`、`tests/test_questions_api.py`（无凭证 422 / 摘要不符 409 / 改内容自动失效） |
 | RQ-B-3-20 标签写路径（CHG-0008） | `已完成` | `tests/test_questions_api.py`（往返 + 9 类非法值 422） |
-| RQ-B-3-30 去标识化统计（去重/重放/查询） | `已完成`（**验收 5 未达标**：窗口路径 10 万量级 23.8 s） | `tests/test_statistics.py`（39 例）、`tests/test_auth.py`（23 例）、`scripts/benchmark_statistics.py` |
+| RQ-B-3-30 去标识化统计（去重/重放/查询） | `已完成`（验收 5 达标：按日预聚合后整日窗口 0.035 s / 0.89 MiB、边界日 0.508 s / 3.92 MiB，CI 实测） | `tests/test_statistics.py`（39 例）、`tests/test_auth.py`（23 例）、`scripts/benchmark_statistics.py` |
 | RQ-B-3-30 消费健康面（空闲 vs 拒收） | `已完成` | `tests/test_statistics.py`、`tests/test_consumer_cli.py`（4 例） |
 | RQ-B-3-40 stdin/argv adapter | `已完成` | `tests/test_adapters.py`（46 例，含 MAIN schema 校验） |
 | RQ-B-3-50 file I/O adapter | `已完成`（文本差异粒度受限 → `CHG-B3-0001`） | 同上 |

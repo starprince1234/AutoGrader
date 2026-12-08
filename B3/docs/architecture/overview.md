@@ -52,7 +52,7 @@ flowchart LR
 
 1. **题目编辑流**：教师提交（携带参考答案与用例）→ 作用域校验 → 落 `draft` 版本（**内部角色**事务）→ 显式 `publish` → 完整性校验 + 计算 `content_digest` → 编译 package 得 `package_digest` → 同事务写 outbox → drainer 发 `question.version.published`。
 2. **package 读取流**：B2 以服务间凭据请求 → 领域层用**内部角色**重编译 → 与冻结的 `package_digest` 比对（不符即 `409`，可发现"发布后受保护内容被改动"）→ 返回 package。
-3. **统计流**：B2 发去标识化 `evaluation.completed` → 白名单校验 → `event_inbox` 去重（`event_id` 主键 / `evaluation_run_id` 唯一）→ 整数增量入预聚合表 → 查询接口读聚合（带时间窗时从 inbox 重算）。越界字段拒收且**不 ack**。
+3. **统计流**：B2 发去标识化 `evaluation.completed` → 白名单校验 → `event_inbox` 去重（`event_id` 主键 / `evaluation_run_id` 唯一）→ 整数增量入预聚合表 → 查询接口读聚合（带时间窗时读按日汇总，仅被窗口切开的边界日从 inbox 回扫）。越界字段拒收且**不 ack**。
 
 ## 与其它模块的契约关系
 
@@ -71,5 +71,5 @@ flowchart LR
    - **`CHG-0013` 已裁决并落地**（[Phase 04](../phases/active/phase-04-quality-surfaces.md)）：修订理由/结构化差异（`revision_note`/`revision_diff`）、比较策略诊断端点、标签检索都已成为契约路径，不再是缺口。同轮发现的一处**实现偏离契约**（`Severity` 多出一个契约未声明的 `note`）已由 B3 改实现对齐；曾误报为"契约笔误"，`CHG-0016` §5 已驳回该说法，见 [../README.md](../README.md) 已知限制。
    - **`CHG-0016` 已裁决 `PATCH /api/v1/questions/{id}` 的响应体**：契约原先声明 `QuestionVersionPublic`，而实现返回 `QuestionPublic`。MAIN 判定**契约是错的一侧**（`QuestionDraftInput` 能改 `title`/`tags`，而 `QuestionVersionPublic` 没有这两个字段且 `additionalProperties: false`），契约改为 `QuestionPublic`（0.11.0）。**B3 无需改代码**——实现本来就是对的。
 3. **跨模块联调未做**：B2 runner 实际执行、NATS durable consumer/DLQ 真实行为、B4 真实 JWKS 端点（见 [../testing/strategy.md](../testing/strategy.md) 未覆盖清单）。`CHG-0013` 的三个新出口同样只做过 HTTP 契约级验证，**未经真实宿主端到端调用**。
-4. **性能只测了一半**：10 万事件量级**已实测**（[Phase 03](../phases/active/phase-03-quality-attestation-and-bounded-statistics.md)）：预聚合路径 0.044 s / 0.66 MiB，窗口路径分页后峰值内存 5.10 MiB（相对无界语句 256.59 MiB，50.3×），**但窗口路径耗时 23.8 s，未达标**。结构性保障（预聚合 + 复合索引 + keyset 分页）已就位，缺的是把窗口求和下推到 SQL 或按时间桶预聚合。
+4. **性能**：10 万事件量级**已实测**（CI，真实 PostgreSQL 17）：预聚合 0.031 s / 0.67 MiB，整日窗口 0.035 s / 0.89 MiB，边界日 0.508 s / 3.92 MiB；改造前同窗口单条无界语句 7.708 s / 256.47 MiB。结构性保障为“整数预聚合 + 按日汇总 + keyset 分页”（迁移 `20261208_0016`），详见 [Phase 03](../phases/active/phase-03-quality-attestation-and-bounded-statistics.md) 的历史读数与 `scripts/benchmark_statistics.py`。
 5. ~~**响应体与契约不符 1 处**~~ → **已裁决并关闭（`CHG-0016`，契约 0.11.0）**：见上面缺口 2 的最后一条；契约改为 `QuestionPublic`，B3 实现无需改动。
