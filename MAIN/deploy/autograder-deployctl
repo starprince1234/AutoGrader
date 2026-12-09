@@ -10,9 +10,9 @@ retry_git() {
     local attempt=1 status=0
     local attempts="${RETRY_ATTEMPTS:-3}"
     while (( attempt <= attempts )); do
-        if "$@"; then
-            return 0
-        fi
+        # 不用 `if "$@"` 后再取 `$?`：条件命令失败时 `$?` 可能被 if 本身覆盖成 0，
+        # 日志就会出现 “failed (exit 0)” 并继续假装成功，最后只剩 FETCH_HEAD 不存在。
+        "$@" && return 0
         status=$?
         printf '[autograder-deployctl] git attempt %d/%d failed (exit %d), retrying\n' \
             "$attempt" "$attempts" "$status" >&2
