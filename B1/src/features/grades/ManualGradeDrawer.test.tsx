@@ -31,6 +31,36 @@ function routes(options: {
   return [
     {
       method: "GET",
+      path: `/api/v1/submissions/${UUID_SUBMISSION}`,
+      respond: () =>
+        jsonResponse({
+          submission_id: UUID_SUBMISSION,
+          assignment_id: null,
+          student_id: "33333333-3333-4333-8333-333333333333",
+          course_id: "44444444-4444-4444-8444-444444444444",
+          section_id: "55555555-5555-4555-8555-555555555555",
+          question_version_id: "66666666-6666-4666-8666-666666666666",
+          state: "completed",
+          intake: "api",
+          evaluation_run_id: "77777777-7777-4777-8777-777777777777",
+          files: [
+            {
+              path: "3.txt",
+              content_sha256:
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              size_bytes: 8,
+            },
+          ],
+          created_at: UPDATED_AT,
+        }),
+    },
+    {
+      method: "GET",
+      path: `/api/v1/submissions/${UUID_SUBMISSION}/files`,
+      respond: () => new Response("print(3)", { status: 200 }),
+    },
+    {
+      method: "GET",
       path: `/api/v1/submissions/${UUID_SUBMISSION}/manual-grade`,
       respond: () =>
         options.grade
@@ -98,11 +128,13 @@ describe("人工评分抽屉", () => {
     }
   });
 
-  it("网页提交没有来信时明确告知，而不是留空", async () => {
+  it("网页提交没有来信时展示上传的答案文件，而不是留空", async () => {
     const stub = installFetchStub(routes({ grade: null, intake: "none" }));
     try {
       renderWithProviders(<ManualGradeDrawer submissionId={UUID_SUBMISSION} onClose={() => {}} />);
-      expect(await screen.findByTestId("intake-none")).toBeTruthy();
+      expect(await screen.findByTestId("manual-web-answer")).toBeTruthy();
+      expect(await screen.findByTestId("manual-answer-body-3.txt")).toHaveTextContent("print(3)");
+      expect(screen.getByTestId("manual-answer-download-3.txt")).toBeTruthy();
     } finally {
       stub.restore();
     }
