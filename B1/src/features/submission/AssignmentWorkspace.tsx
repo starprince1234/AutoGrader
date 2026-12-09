@@ -1152,7 +1152,7 @@ export function AssignmentWorkspace({
                   </div>
                 ) : null}
 
-                {displayRunId !== null ? (
+                {displayRunId !== null && resultState === "completed" ? (
                   <CommentarySection runId={displayRunId} showAdvisory={false} />
                 ) : null}
 
