@@ -722,7 +722,16 @@ def _sse_stream(runtime: B2Runtime, evaluation_run_id: str, after: int) -> Itera
     """
     assert runtime.evaluator is not None
     try:
-        for frame in runtime.evaluator.frame_stream(evaluation_run_id, after=after):
+        for frame in runtime.evaluator.frame_stream(
+            evaluation_run_id,
+            after=after,
+            idle_timeout=300.0,
+            heartbeat_interval=15.0,
+        ):
+            if frame is None:
+                # SSE 注释帧；不产生 id/data，浏览器 parser 会忽略，但代理不会把空闲连接切断。
+                yield ": ping\n\n"
+                continue
             yield encode_frame(frame)
     except SQLAlchemyError as error:
         # 依赖不可用**既有状态也有日志**（RQ-B-2-99 场景 2-99-D）：状态侧是 503 +

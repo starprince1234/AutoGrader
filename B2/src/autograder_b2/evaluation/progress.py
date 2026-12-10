@@ -395,9 +395,10 @@ def frame_stream(
     after: int = 0,
     poll_interval: float = 0.25,
     idle_timeout: float = 30.0,
+    heartbeat_interval: float | None = None,
     limit: int = MAX_FRAME_BATCH,
     sleep: Callable[[float], None] | None = None,
-) -> Iterator[ProgressFrame]:
+) -> Iterator[ProgressFrame | None]:
     """SSE 用的帧生成器（**签名由集成方在路由里调用**）：
 
     ```python
@@ -424,6 +425,7 @@ def frame_stream(
     if terminal is not None and terminal.sequence <= after:
         return
     waited = 0.0
+    last_heartbeat = 0.0
     while True:
         with engine.connect() as connection:
             frames = read_frames(
@@ -431,12 +433,17 @@ def frame_stream(
             )
         if frames:
             waited = 0.0
+            last_heartbeat = 0.0
             for frame in frames:
                 cursor = frame.sequence
                 yield frame
                 if frame.event in TERMINAL_EVENTS:
                     return
             continue
+        if heartbeat_interval is not None and waited - last_heartbeat >= heartbeat_interval:
+            # SSE 注释帧：让代理/浏览器看到连接仍活着，避免 30 秒空闲超时把长评测截断。
+            last_heartbeat = waited
+            yield None
         if waited >= idle_timeout:
             return
         waiter(poll_interval)

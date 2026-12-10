@@ -423,7 +423,8 @@ class EvaluationOrchestrator:
         after: int = 0,
         poll_interval: float = 0.25,
         idle_timeout: float = 30.0,
-    ) -> Iterator[ProgressFrame]:
+        heartbeat_interval: float | None = None,
+    ) -> Iterator[ProgressFrame | None]:
         """SSE 帧生成器（语义与签名见 `progress.frame_stream`）。"""
         return progress.frame_stream(
             engine=self._engine,
@@ -431,6 +432,7 @@ class EvaluationOrchestrator:
             after=after,
             poll_interval=poll_interval,
             idle_timeout=idle_timeout,
+            heartbeat_interval=heartbeat_interval,
         )
 
     def read_history(self, evaluation_run_id: str) -> list[store.RunTransitionRecord]:
