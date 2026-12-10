@@ -977,11 +977,24 @@ export function GradesPage({
                 onClick={async () => {
                   setExportError(null);
                   setExportMessage(null);
+                  const queryActive = studentQuery.trim() !== "";
+                  const matchedStudentIds = [
+                    ...new Set(displayRows.map((entry) => entry.row.student_id)),
+                  ];
+                  if (queryActive && matchedStudentIds.length !== 1) {
+                    // 页面查询是本地过滤；导出必须把同一个学生带到 B2，否则会导出其他人。
+                    setExportError(new Error(t("grades.exportStudentFilter")));
+                    return;
+                  }
+                  const exportFilter: GradeFilter =
+                    queryActive && matchedStudentIds.length === 1
+                      ? { ...filter, studentId: matchedStudentIds[0] }
+                      : filter;
                   setExporting(true);
                   const requestId = newRequestId();
                   try {
                     const result = await downloadGradesExport(
-                      filter,
+                      exportFilter,
                       format,
                       selectedColumns,
                     );
