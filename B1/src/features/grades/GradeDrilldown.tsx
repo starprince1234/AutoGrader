@@ -1,11 +1,9 @@
 import { t } from "../../i18n";
 import { isApiError } from "../../api/problem";
-import { apiRequestRaw } from "../../api/client";
 import type { EvaluationReport, GradeRow } from "../../api/types";
 import { Banner, ErrorState, Spinner, StatusPill } from "../../ui/components";
 import { CommentarySection } from "../commentary/CommentarySection";
 import { useEvaluationReport, useRejectionDetails } from "./useGrades";
-import { useState } from "react";
 
 function RejectionDetailsSection({ runId }: { runId: string }) {
   const details = useRejectionDetails(runId, true);
@@ -67,61 +65,6 @@ function RejectionDetailsSection({ runId }: { runId: string }) {
   );
 }
 
-function TeacherDetailExport({
-  runId,
-  rejected,
-}: {
-  runId: string;
-  rejected: boolean;
-}) {
-  const [error, setError] = useState<unknown>(null);
-  const path = rejected
-    ? `/api/v1/evaluation-runs/${encodeURIComponent(runId)}/rejection-details`
-    : `/api/v1/evaluation-runs/${encodeURIComponent(runId)}/report?view=teacher`;
-
-  return (
-    <div className="inline">
-      <button
-        type="button"
-        className="button button--ghost"
-        data-testid="download-evaluation-detail"
-        onClick={() => {
-          setError(null);
-          void (async () => {
-            try {
-              const { response } = await apiRequestRaw(path, {
-                accept: "application/json",
-              });
-              const text = await response.text();
-              const blob = new Blob([text], { type: "application/json" });
-              const url = URL.createObjectURL(blob);
-              try {
-                const anchor = document.createElement("a");
-                anchor.href = url;
-                anchor.download = `${rejected ? "拒绝原因" : "评测详细"}-${runId}.json`;
-                document.body.appendChild(anchor);
-                anchor.click();
-                anchor.remove();
-              } finally {
-                URL.revokeObjectURL(url);
-              }
-            } catch (caught) {
-              setError(caught);
-            }
-          })();
-        }}
-      >
-        {t("grades.exportEvaluationDetail")}
-      </button>
-      {error ? (
-        <span className="form-error" data-testid="evaluation-detail-export-error">
-          {t("grades.exportEvaluationDetailFailed")}
-        </span>
-      ) : null}
-    </div>
-  );
-}
-
 /**
  * 评测详情（学生查看评测结果 & 教师查看单题批改详情共用）：
  * 只呈现 AI 评分结果与结构化 AI 评价，移除测试用例、静态检查、安全结论与技术摘要等冗余块。
@@ -159,9 +102,6 @@ export function GradeDrilldown({
           <ErrorState error={report.error} />
         )}
         {runState === "rejected" ? <RejectionDetailsSection runId={runId} /> : null}
-        {view === "teacher" && runState === "rejected" ? (
-          <TeacherDetailExport runId={runId} rejected />
-        ) : null}
         {runState !== "rejected" ? <CommentarySection runId={runId} /> : null}
       </div>
     );
@@ -219,7 +159,6 @@ export function GradeDrilldown({
         <CommentarySection runId={runId} />
         {view === "teacher" && (
           <div className="inline">
-            <TeacherDetailExport runId={runId} rejected={false} />
             <a
               className="button button--ghost"
               href={`/app/ops/logs?tab=search&submission_id=${encodeURIComponent(data.submission_id ?? runId)}`}
