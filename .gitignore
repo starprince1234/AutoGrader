@@ -86,3 +86,6 @@ playwright/.cache/
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# 验收文档的压缩图副本（脚本现场生成，不入库）
+B1/docs/acceptance/_compact/

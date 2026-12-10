@@ -1,0 +1,7 @@
+[
+  "https://api.91idc.me/api/v1/auth/session/refresh",
+  "https://api.91idc.me/api/v1/auth/session",
+  "https://api.91idc.me/api/v1/logs/client",
+  "https://api.91idc.me/api/v1/courses?limit=200",
+  "https://api.91idc.me/api/v1/assignments?limit=200"
+]
