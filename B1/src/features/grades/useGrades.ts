@@ -140,6 +140,41 @@ export function useEvaluationReport(runId: string | null, view: "student" | "tea
   });
 }
 
+/** 被拒绝运行的已记录明细：静态规则与安全检查的逐条结论。 */
+export type RejectionDetails = {
+  evaluation_run_id: string;
+  state: string;
+  static_findings: Array<{
+    rule_id: string;
+    severity: string;
+    file: string;
+    line: number | null;
+    column_number: number | null;
+    message: string;
+    blocking: boolean;
+  }>;
+  security_findings: Array<{
+    category: string;
+    severity: string;
+    detected_in: string;
+    rule_id: string | null;
+    message: string;
+    blocking: boolean;
+  }>;
+};
+
+export function useRejectionDetails(runId: string | null, enabled: boolean) {
+  return useQuery({
+    queryKey: ["rejection-details", runId ?? ""],
+    enabled: enabled && Boolean(runId),
+    retry: false,
+    queryFn: async (): Promise<RejectionDetails> =>
+      apiRequest<RejectionDetails>(
+        `/api/v1/evaluation-runs/${encodeURIComponent(runId as string)}/rejection-details`,
+      ),
+  });
+}
+
 /**
  * 成绩行的三种可用性，供"我交了没有"这类判定视图使用。
  *

@@ -49,6 +49,7 @@ import uuid
 from collections.abc import Iterator
 from typing import Any
 
+import sqlalchemy as sa
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy.exc import SQLAlchemyError
@@ -64,6 +65,7 @@ from autograder_b2.api.formatting import rfc3339_millis
 from autograder_b2.auth.authorization import AuthorizationError
 from autograder_b2.auth.tokens import AuthenticationError, Principal
 from autograder_b2.commentary.store import CommentaryRunNotTerminal, unavailable_body
+from autograder_b2.db.schema import security_findings, static_findings
 from autograder_b2.domain.clock import utc_now
 from autograder_b2.evaluation import ProgressFrame, RunRow, load_run
 from autograder_b2.evaluation.appeal import APPEAL_VIEWS, AppealPackInputs, build_appeal_pack
@@ -217,6 +219,71 @@ def build_evaluation_router(runtime: B2Runtime) -> APIRouter:
         return StreamingResponse(
             _sse_stream(runtime, evaluation_run_id, after),
             media_type="text/event-stream",
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @router.get("/api/v1/evaluation-runs/{evaluation_run_id}/rejection-details")
+    async def get_rejection_details(evaluation_run_id: str, request: Request) -> Response:
+        """被拒绝运行的**已记录**静态/安全明细。
+
+        报告端点只服务已完成的运行；被拒绝的运行没有报告，但 `static_findings` /
+        `security_findings` 已经落库。这个只读端点把那些已记录的事实原样返回，使
+        “拒绝原因”不再只剩一句状态文案。这里不重算、不重新执行检查。
+        """
+        instance = request.url.path
+        unavailable = runtime.evaluation_unavailable()
+        if unavailable is not None:
+            return _not_available(instance, "rejection details", unavailable)
+        principal_or_response = _authenticate(runtime, request, instance)
+        if isinstance(principal_or_response, Response):
+            return principal_or_response
+        principal = principal_or_response
+
+        run = _load_run(runtime, evaluation_run_id)
+        if run is None:
+            return _not_found(instance)
+        refused = _authorize_run(runtime, principal, run, instance)
+        if refused is not None:
+            return refused
+
+        engine = runtime.intake.engine
+        if engine is None:  # pragma: no cover - evaluation_unavailable covers this
+            return _not_available(instance, "rejection details", "database unavailable")
+        with engine.connect() as connection:
+            static_rows = connection.execute(
+                sa.select(
+                    static_findings.c.rule_id,
+                    static_findings.c.severity,
+                    static_findings.c.file,
+                    static_findings.c.line,
+                    static_findings.c.column_number,
+                    static_findings.c.message,
+                    static_findings.c.blocking,
+                )
+                .where(static_findings.c.evaluation_run_id == evaluation_run_id)
+                .order_by(static_findings.c.rule_id, static_findings.c.line)
+            ).mappings().all()
+            security_rows = connection.execute(
+                sa.select(
+                    security_findings.c.category,
+                    security_findings.c.severity,
+                    security_findings.c.detected_in,
+                    security_findings.c.rule_id,
+                    security_findings.c.message,
+                    security_findings.c.blocking,
+                )
+                .where(security_findings.c.evaluation_run_id == evaluation_run_id)
+                .order_by(security_findings.c.category, security_findings.c.rule_id)
+            ).mappings().all()
+
+        return JSONResponse(
+            status_code=200,
+            content={
+                "evaluation_run_id": evaluation_run_id,
+                "state": run.state,
+                "static_findings": [dict(row) for row in static_rows],
+                "security_findings": [dict(row) for row in security_rows],
+            },
             headers={"Cache-Control": "no-store"},
         )
 

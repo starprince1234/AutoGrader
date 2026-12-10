@@ -3,7 +3,67 @@ import { isApiError } from "../../api/problem";
 import type { EvaluationReport, GradeRow } from "../../api/types";
 import { Banner, ErrorState, Spinner, StatusPill } from "../../ui/components";
 import { CommentarySection } from "../commentary/CommentarySection";
-import { useEvaluationReport } from "./useGrades";
+import { useEvaluationReport, useRejectionDetails } from "./useGrades";
+
+function RejectionDetailsSection({ runId }: { runId: string }) {
+  const details = useRejectionDetails(runId, true);
+
+  if (details.isPending) {
+    return <Spinner />;
+  }
+  if (details.isError) {
+    return (
+      <Banner tone="warn" testId="rejection-details-error">
+        {t("grades.rejectionDetailsFailed")}
+      </Banner>
+    );
+  }
+  if (!details.data) return null;
+
+  const staticFindings = details.data.static_findings;
+  const securityFindings = details.data.security_findings;
+  if (staticFindings.length === 0 && securityFindings.length === 0) {
+    return (
+      <p className="muted" data-testid="rejection-details">
+        {t("grades.rejectionNoDetails")}
+      </p>
+    );
+  }
+
+  return (
+    <div className="stack" data-testid="rejection-details">
+      <h3>{t("grades.rejectionDetailsTitle")}</h3>
+
+      {staticFindings.length > 0 ? (
+        <section>
+          <h4>{t("grades.staticFindings")}</h4>
+          <ul>
+            {staticFindings.map((finding, index) => (
+              <li key={`${finding.rule_id}-${index}`}>
+                {finding.message}
+                {finding.blocking ? `（${t("grades.findingBlocking")}）` : ""}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {securityFindings.length > 0 ? (
+        <section>
+          <h4>{t("grades.securityFindings")}</h4>
+          <ul>
+            {securityFindings.map((finding, index) => (
+              <li key={`${finding.category}-${index}`}>
+                {finding.message}
+                {finding.blocking ? `（${t("grades.findingBlocking")}）` : ""}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+    </div>
+  );
+}
 
 /**
  * 评测详情（学生查看评测结果 & 教师查看单题批改详情共用）：
@@ -41,7 +101,8 @@ export function GradeDrilldown({
         ) : (
           <ErrorState error={report.error} />
         )}
-        <CommentarySection runId={runId} />
+        {runState === "rejected" ? <RejectionDetailsSection runId={runId} /> : null}
+        {runState !== "rejected" ? <CommentarySection runId={runId} /> : null}
       </div>
     );
   }

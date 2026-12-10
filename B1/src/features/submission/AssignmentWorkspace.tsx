@@ -1121,11 +1121,15 @@ export function AssignmentWorkspace({
                         )
                       ) : null}{" "}
                       <StatusPill
-                        tone={questionStateTone(
-                          resultQuestionState,
-                        )}
+                        tone={
+                          resultState === "rejected"
+                            ? "warn"
+                            : questionStateTone(resultQuestionState)
+                        }
                       >
-                        {questionStateLabel(resultQuestionState)}
+                        {resultState === "rejected"
+                          ? t("grades.state.rejected")
+                          : questionStateLabel(resultQuestionState)}
                       </StatusPill>
                     </p>
                     <div className="inline">

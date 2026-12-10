@@ -42,6 +42,12 @@
   - **B1**：日志中心新增「AI 运维播报」面板与按钮，按四层渲染，空层显示"无"。
   - B2/B3/B4/B5：无接口影响；B3 只是把 `llm_client` 的导入来源换成 SDK（行为不变、
     `DRAFT_PROMPT_VERSION` 不变）。
+- **0.45.0 追加（拒绝原因明细）**：
+  - 新增只读端点 `GET /api/v1/evaluation-runs/{evaluation_run_id}/rejection-details`
+    （`operationId: getEvaluationRejectionDetails`）与 `EvaluationRejectionDetails` schema。
+  - 被拒绝的运行没有评测报告，但静态/安全发现已经落库；该端点原样返回这些已记录事实，
+    不重跑检查、不重算结论。无字段删除、无迁移。
+  - 影响：B1 在“评测详细”的拒绝状态展示简版原因；B2 只增加只读查询；其它模块无关。
 
 ---
 
