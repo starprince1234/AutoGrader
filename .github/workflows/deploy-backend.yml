@@ -88,6 +88,15 @@ jobs:
         run: uv run --project MAIN --locked ruff check MAIN/host MAIN/sdk MAIN/deploy/check-readiness.py MAIN/scripts/acceptance_assignment_workflow.py B2/src B3/src B4/src B5/src
       - name: Check the acceptance script compiles
         run: uv run --project MAIN --locked python -m py_compile MAIN/scripts/acceptance_assignment_workflow.py
+      - name: Check the statistics consumer unit
+        # RQ-B-3-30: the durable consumer only produces statistics while it is actually
+        # installed and started, so a release that drops the unit or forgets to wire it
+        # into the deploy script is caught here instead of in production.
+        run: |
+          test -f MAIN/deploy/autograder-b3-consumer.service
+          grep -q 'autograder-b3-consumer.service' MAIN/deploy/deploy-release.sh
+          grep -q 'autograder-b3-consumer.service' MAIN/deploy/release-manifest.txt
+
       - name: Check the notification sender deployment units
         # The publication notification is delivered by a timer-driven B4 CLI. A release that
         # forgets to install the units (or the installer that references them) would leave the
@@ -270,6 +279,7 @@ jobs:
             tests/test_assignments_api.py \
             tests/test_b4_client.py
           ../MAIN/.venv/bin/python -m pytest -q \
+            tests/test_settings.py \
             tests/test_migrations.py \
             tests/test_auth.py
           ../MAIN/.venv/bin/python -m pytest -q \
