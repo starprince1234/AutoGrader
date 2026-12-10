@@ -1461,6 +1461,8 @@ export const messages = {
     "grades.exportDownloaded": "成绩已下载：{filename}",
     "grades.exportIdentityMissing": "名单中有成绩行对应的学生未找到（或未绑定账号），因此未生成缺姓名的文件。请先核对名单。",
     "grades.exportStudentFilter": "学号/姓名查询只匹配到一名学生时才能导出；请缩小查询范围。",
+    "grades.exportEvaluationDetail": "导出评测详细（JSON）",
+    "grades.exportEvaluationDetailFailed": "评测详细导出失败。",
     "grades.exportColumn.studentNumber": "学号",
     "grades.exportColumn.displayName": "姓名",
     "grades.exportColumn.course": "课程",
