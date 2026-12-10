@@ -2009,7 +2009,7 @@ export const messages = {
     "opsLogs.drawer.redactedBadge": "已脱敏",
     "opsLogs.drawer.close": "关闭",
     "opsLogs.drawer.traceAction": "按此关联 ID 追踪",
-    "opsLogs.trace.placeholder": "输入 request_id / correlation_id / submission_id",
+    "opsLogs.trace.placeholder": "输入 request_id / correlation_id / submission_id / evaluation_run_id",
     "opsLogs.trace.submit": "开始追踪",
     "opsLogs.trace.empty": "未找到该关联标识对应的跨模块日志。",
     "opsLogs.trace.truncated": "时间线过长，仅展示前 500 条。",
