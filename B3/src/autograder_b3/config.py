@@ -164,13 +164,23 @@ class Settings:
                 raise ValueError(f"{name} must be non-negative, got {raw!r}")
             return parsed
 
+        # 生产运行环境只写模块前缀名（`B3_DATABASE_URL` 等），组合宿主按 ADR-0008 把它们
+        # 映射成朴素名交给模块。独立进程（统计消费者 unit）直接从环境读取，没有宿主替它
+        # 做映射，因此这里在朴素名缺席时回退到前缀名；再没有才用本地默认值。否则消费者
+        # 会连上平台超级用户 DSN 或某个开发者本地库，统计要么写错库、要么因权限失败。
+        # 朴素名仍然优先：宿主已经映射过的值、以及单模块部署的既有行为都不变。
         return cls(
-            database_url=value("DATABASE_URL", DEFAULT_DATABASE_URL) or DEFAULT_DATABASE_URL,
-            protected_database_url=value(
-                "DATABASE_PROTECTED_URL", DEFAULT_PROTECTED_DATABASE_URL
-            )
-            or DEFAULT_PROTECTED_DATABASE_URL,
-            nats_url=value("NATS_URL", None),
+            database_url=(
+                value("DATABASE_URL", None)
+                or value("B3_DATABASE_URL", DEFAULT_DATABASE_URL)
+                or DEFAULT_DATABASE_URL
+            ),
+            protected_database_url=(
+                value("DATABASE_PROTECTED_URL", None)
+                or value("B3_DATABASE_PROTECTED_URL", DEFAULT_PROTECTED_DATABASE_URL)
+                or DEFAULT_PROTECTED_DATABASE_URL
+            ),
+            nats_url=value("NATS_URL", None) or value("B3_NATS_URL", None),
             jwks_url=value("B4_JWKS_URL", None),
             jwt_issuer=value("B3_JWT_ISSUER", "autograder") or "autograder",
             jwt_audience=value("B3_JWT_AUDIENCE", "autograder-api") or "autograder-api",
