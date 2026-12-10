@@ -134,6 +134,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/evaluation-runs/{evaluation_run_id}/rejection-details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                evaluation_run_id: components["schemas"]["Uuid"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read the recorded static/security findings for a rejected run
+         * @description A rejected run has no evaluation report, but the static and security findings that
+         *     caused the rejection are already persisted. This read-only endpoint returns those
+         *     recorded facts; it never re-runs a check and never recomputes a decision.
+         */
+        get: operations["getEvaluationRejectionDetails"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/evaluation-runs/{evaluation_run_id}/report": {
         parameters: {
             query?: never;
@@ -1536,6 +1560,27 @@ export interface components {
              */
             input_scope: string[];
         };
+        EvaluationRejectionDetails: {
+            evaluation_run_id: components["schemas"]["Uuid"];
+            state: string;
+            static_findings: {
+                rule_id: string;
+                severity: string;
+                file: string;
+                line?: number | null;
+                column_number?: number | null;
+                message: string;
+                blocking: boolean;
+            }[];
+            security_findings: {
+                category: string;
+                severity: string;
+                detected_in: string;
+                rule_id?: string | null;
+                message: string;
+                blocking: boolean;
+            }[];
+        };
         EvaluationRunView: {
             evaluation_run_id: components["schemas"]["Uuid"];
             submission_id: components["schemas"]["Uuid"];
@@ -2335,6 +2380,31 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getEvaluationRejectionDetails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                evaluation_run_id: components["schemas"]["Uuid"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recorded rejection findings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvaluationRejectionDetails"];
                 };
             };
             401: components["responses"]["Unauthorized"];
