@@ -124,6 +124,8 @@ export function AuthoringPage({
   const [step, setStep] = useState<StepId>("basic");
   const [localRestoredAt, setLocalRestoredAt] = useState<string | null>(null);
   const hydratedKeyRef = useRef<string | null>(null);
+  const stemTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const pendingStemSelectionRef = useRef<{ start: number; end: number } | null>(null);
   const latestDraftRef = useRef<{
     ownerId: string;
     scope: string;
@@ -152,6 +154,42 @@ export function AuthoringPage({
   const showToast = useCallback((message: string) => {
     setToast({ key: Date.now(), message });
   }, []);
+
+  useEffect(() => {
+    const pending = pendingStemSelectionRef.current;
+    const textarea = stemTextareaRef.current;
+    if (!pending || !textarea) return;
+    pendingStemSelectionRef.current = null;
+    textarea.focus();
+    textarea.setSelectionRange(pending.start, pending.end);
+  }, [form.stemMarkdown]);
+
+  const insertMathSnippet = useCallback(
+    (kind: "inline" | "block") => {
+      const textarea = stemTextareaRef.current;
+      const current = form.stemMarkdown;
+      const start = textarea ? textarea.selectionStart : current.length;
+      const end = textarea ? textarea.selectionEnd : current.length;
+      const selected = current.slice(start, end);
+      const hasSelection = start !== end;
+      const inner = hasSelection
+        ? selected
+        : kind === "inline"
+          ? "x^2"
+          : "\\sum_{i=1}^{n} i";
+      const prefix = kind === "inline" ? "$" : "\n$$\n";
+      const suffix = kind === "inline" ? "$" : "\n$$\n";
+      const snippet = `${prefix}${inner}${suffix}`;
+      const nextStem = `${current.slice(0, start)}${snippet}${current.slice(end)}`;
+      const selectionStart = start + prefix.length;
+      pendingStemSelectionRef.current = {
+        start: selectionStart,
+        end: selectionStart + inner.length,
+      };
+      setForm((prev) => ({ ...prev, stemMarkdown: nextStem }));
+    },
+    [form.stemMarkdown],
+  );
 
   // 预填只发生一次：数据到齐后填入公开 DTO 里**真的存在**的字段，之后不再覆盖用户的编辑。
   const [seeded, setSeeded] = useState(false);
@@ -874,15 +912,38 @@ export function AuthoringPage({
           {step === "stem" ? (
             <Panel title={stepDefinition.label()} testId="step-stem">
               <div className="grid-2">
-                <div>
-                  <Field label={t("authoring.stem")} htmlFor="authoring-stem">
+                <div className="stack">
+                  <Field
+                    label={t("authoring.stem")}
+                    htmlFor="authoring-stem"
+                    hint={t("authoring.stemFormatHint")}
+                  >
                     <textarea
+                      ref={stemTextareaRef}
                       id="authoring-stem"
                       rows={14}
                       value={form.stemMarkdown}
                       onChange={(event) => setForm({ ...form, stemMarkdown: event.target.value })}
                     />
                   </Field>
+                  <div className="inline" data-testid="stem-math-toolbar">
+                    <button
+                      type="button"
+                      className="button button--ghost"
+                      data-testid="insert-inline-math"
+                      onClick={() => insertMathSnippet("inline")}
+                    >
+                      {t("authoring.insertInlineMath")}
+                    </button>
+                    <button
+                      type="button"
+                      className="button button--ghost"
+                      data-testid="insert-block-math"
+                      onClick={() => insertMathSnippet("block")}
+                    >
+                      {t("authoring.insertBlockMath")}
+                    </button>
+                  </div>
                 </div>
                 <div data-testid="authoring-stem-preview">
                   <h3>{t("authoring.stemPreview")}</h3>

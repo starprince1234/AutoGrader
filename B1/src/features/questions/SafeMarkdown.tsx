@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import katex from "katex";
+import "katex/dist/katex.min.css";
 import { t } from "../../i18n";
 import { apiBaseUrl } from "../../api/client";
 import { InlineLoader } from "../../ui/components";
@@ -79,6 +81,34 @@ function ControlledImage({ src, alt }: { src: string; alt: string }) {
   );
 }
 
+function MathFormula({ tex, displayMode }: { tex: string; displayMode: boolean }) {
+  const inlineRef = useRef<HTMLSpanElement>(null);
+  const blockRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const target = displayMode ? blockRef.current : inlineRef.current;
+    if (!target) return;
+    try {
+      katex.render(tex, target, {
+        displayMode,
+        throwOnError: false,
+        trust: false,
+        strict: "ignore",
+        output: "htmlAndMathml",
+        maxExpand: 1000,
+        maxSize: 10,
+      });
+    } catch {
+      target.textContent = tex;
+    }
+  }, [tex, displayMode]);
+
+  if (displayMode) {
+    return <div ref={blockRef} className="math-block" data-testid="math-block" />;
+  }
+  return <span ref={inlineRef} className="math-inline" data-testid="math-inline" />;
+}
+
 function Inline({ nodes }: { nodes: InlineNode[] }) {
   return (
     <>
@@ -100,6 +130,8 @@ function Inline({ nodes }: { nodes: InlineNode[] }) {
             );
           case "code":
             return <code key={index}>{node.value}</code>;
+          case "math_inline":
+            return <MathFormula key={index} tex={node.value} displayMode={false} />;
           case "link": {
             const decision = decideUrl(node.href, apiBaseUrl());
             if (!decision.allowed) {
@@ -150,6 +182,8 @@ function Blocks({ nodes }: { nodes: BlockNode[] }) {
                 <code>{node.value}</code>
               </pre>
             );
+          case "math_block":
+            return <MathFormula key={index} tex={node.value} displayMode={true} />;
           case "list":
             return node.ordered ? (
               <ol key={index}>

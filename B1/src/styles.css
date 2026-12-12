@@ -2857,6 +2857,35 @@ samp {
   color: var(--color-text-muted);
 }
 
+.stem .math-inline {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: baseline;
+}
+
+.stem .math-block {
+  margin: var(--space-1) 0;
+  padding: var(--space-2) 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  text-align: center;
+}
+
+.stem .katex-display {
+  margin: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: var(--space-1) 0;
+  text-align: center;
+}
+
+.stem .katex {
+  font-size: 1.05em;
+  color: inherit;
+}
+
 /* ---------------------------------------------------------------- 编辑器 */
 
 /* 题目标题：一整句作业要求也要能看全，所以它是一个会折行的文本域（与 textarea 同一套基线样式），
