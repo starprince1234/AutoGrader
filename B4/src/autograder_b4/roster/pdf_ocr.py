@@ -9,6 +9,7 @@ XLSX, XLS, and CSV uploads pay zero startup cost.
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import statistics
 import threading
@@ -23,6 +24,7 @@ from .table import DocumentMetadata, ParsedRow, RosterParseError, RosterTable
 MAX_OCR_PDF_PAGES = 20
 OCR_RENDER_SCALE = 3.5
 OCR_MAX_DIMENSION = 4096
+OCR_DETECTION_MAX_SIDE = 1600
 
 _ID_BOX_RE = re.compile(r"^\d{8,18}$")
 _CLIPPED_ZERO_ID_RE = re.compile(r"^(\d{9,12})[COco]$")
@@ -83,7 +85,8 @@ def _get_ocr_engine() -> Any:
         if _OCR_ENGINE is None:
             from rapidocr_onnxruntime import RapidOCR
 
-            _OCR_ENGINE = RapidOCR()
+            threads = min(os.cpu_count() or 2, 4)
+            _OCR_ENGINE = RapidOCR(intra_op_num_threads=threads, inter_op_num_threads=1)
         return _OCR_ENGINE
 
 
@@ -111,10 +114,24 @@ def _render_pdf_pages(content: bytes) -> list[Any]:
 
 
 def _extract_ocr_boxes_from_images(images: list[Any]) -> list[OcrBox]:
+    import cv2
+
     engine = _get_ocr_engine()
     boxes: list[OcrBox] = []
     for page_index, image in enumerate(images, start=1):
-        result, _ = engine(image)
+        height, width = image.shape[:2]
+        max_side = max(height, width)
+        if max_side > OCR_DETECTION_MAX_SIDE:
+            det_scale = OCR_DETECTION_MAX_SIDE / float(max_side)
+            resized_w = max(1, round(width * det_scale))
+            resized_h = max(1, round(height * det_scale))
+            work_image = cv2.resize(image, (resized_w, resized_h), interpolation=cv2.INTER_AREA)
+            inv_scale = 1.0 / det_scale
+        else:
+            work_image = image
+            inv_scale = 1.0
+
+        result, _ = engine(work_image, use_det=True, use_cls=False, use_rec=True)
         if not result:
             continue
         for entry in result:
@@ -124,8 +141,8 @@ def _extract_ocr_boxes_from_images(images: list[Any]) -> list[OcrBox]:
             text = str(raw_text).strip()
             if not text or not isinstance(quad, list | tuple) or len(quad) < 4:
                 continue
-            xs = [float(pt[0]) for pt in quad]
-            ys = [float(pt[1]) for pt in quad]
+            xs = [float(pt[0]) * inv_scale for pt in quad]
+            ys = [float(pt[1]) * inv_scale for pt in quad]
             x0, x1 = min(xs), max(xs)
             y0, y1 = min(ys), max(ys)
             boxes.append(
