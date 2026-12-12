@@ -40,7 +40,7 @@ PrivateTmp=true
 # newuidmap/newgidmap need their narrowly scoped file capabilities; nsjail
 # sets no_new_privs for the confined program itself.
 NoNewPrivileges=false
-MemoryMax=256M
+MemoryMax=768M
 CPUQuota=75%
 TasksMax=256
 

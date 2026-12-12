@@ -24,7 +24,7 @@ from .table import DocumentMetadata, ParsedRow, RosterParseError, RosterTable
 MAX_OCR_PDF_PAGES = 20
 OCR_RENDER_SCALE = 3.5
 OCR_MAX_DIMENSION = 4096
-OCR_DETECTION_MAX_SIDE = 1600
+OCR_DETECTION_MAX_SIDE = 1280
 
 _ID_BOX_RE = re.compile(r"^\d{8,18}$")
 _CLIPPED_ZERO_ID_RE = re.compile(r"^(\d{9,12})[COco]$")
@@ -85,8 +85,13 @@ def _get_ocr_engine() -> Any:
         if _OCR_ENGINE is None:
             from rapidocr_onnxruntime import RapidOCR
 
-            threads = min(os.cpu_count() or 2, 4)
-            _OCR_ENGINE = RapidOCR(intra_op_num_threads=threads, inter_op_num_threads=1)
+            threads = min(os.cpu_count() or 2, 2)
+            _OCR_ENGINE = RapidOCR(
+                intra_op_num_threads=threads,
+                inter_op_num_threads=1,
+                rec_batch_num=2,
+                det_limit_side_len=960,
+            )
         return _OCR_ENGINE
 
 
