@@ -12,6 +12,7 @@ dependencies = [
     "fastapi>=0.115,<1",
     "jsonschema>=4.23,<5",
     "nats-py>=2.10,<3",
+    "opencv-python-headless>=4.8,<6",
     "openpyxl>=3.1,<4",
     "psycopg[binary]>=3.2,<4",
     "pydantic>=2.10,<3",
@@ -63,6 +64,9 @@ select = ["E", "F", "W", "I", "B", "UP", "C4", "SIM", "RUF", "BLE", "PTH", "T20"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+
+[tool.uv]
+override-dependencies = ["opencv-python; sys_platform == 'never'"]
 
 [tool.uv.sources]
 autograder-platform = { path = "../MAIN/sdk" }
