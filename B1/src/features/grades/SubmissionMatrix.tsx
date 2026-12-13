@@ -51,19 +51,49 @@ function filterLabel(status: CohortStatus | "all" | "incomplete", count: number)
   return t("grades.missing.filterGraded", { count });
 }
 
-export function SubmissionMatrix({ filter }: { filter: CohortFilter }) {
+export function SubmissionMatrix({
+  filter,
+  studentQuery = "",
+}: {
+  filter: CohortFilter;
+  studentQuery?: string;
+}) {
   const cohort = useCohort(filter);
   const [statusFilter, setStatusFilter] = useState<CohortStatus | "all" | "incomplete">(
     "incomplete",
   );
 
+  const normalizedQuery = studentQuery.trim().toLowerCase();
+  const matchedRows = useMemo(() => {
+    if (normalizedQuery === "") return cohort.rows;
+    return cohort.rows.filter(
+      (row) =>
+        row.studentNumber.toLowerCase().includes(normalizedQuery) ||
+        row.displayName.toLowerCase().includes(normalizedQuery),
+    );
+  }, [cohort.rows, normalizedQuery]);
+
+  const counts = useMemo(() => {
+    if (normalizedQuery === "") return cohort.counts;
+    const next: Record<CohortStatus, number> = {
+      not_submitted: 0,
+      failed: 0,
+      running: 0,
+      rejected: 0,
+      graded: 0,
+      unbound: 0,
+    };
+    for (const row of matchedRows) next[row.status] += 1;
+    return next;
+  }, [cohort.counts, matchedRows, normalizedQuery]);
+
   const visible = useMemo(() => {
-    if (statusFilter === "all") return cohort.rows;
+    if (statusFilter === "all") return matchedRows;
     if (statusFilter === "incomplete") {
-      return cohort.rows.filter((row) => row.status !== "graded");
+      return matchedRows.filter((row) => row.status !== "graded");
     }
-    return cohort.rows.filter((row) => row.status === statusFilter);
-  }, [cohort.rows, statusFilter]);
+    return matchedRows.filter((row) => row.status === statusFilter);
+  }, [matchedRows, statusFilter]);
 
   if (filter.sectionId === null && (!filter.sectionIds || filter.sectionIds.length === 0)) {
     return (
@@ -77,7 +107,7 @@ export function SubmissionMatrix({ filter }: { filter: CohortFilter }) {
     <Panel
       title={t("grades.missing.title")}
       actions={
-        !cohort.incomplete && cohort.rows.length > 0 ? (
+        !cohort.incomplete && matchedRows.length > 0 ? (
           <span className="muted" data-testid="cohort-end">
             {t("common.endOfList")}
           </span>
@@ -109,20 +139,20 @@ export function SubmissionMatrix({ filter }: { filter: CohortFilter }) {
         </>
       ) : (
         (() => {
-          const incompleteCount = cohort.rows.length - cohort.counts.graded;
-          const detail = INCOMPLETE_STATUS_ORDER.filter((status) => cohort.counts[status] > 0)
-            .map((status) => `${cohortStatusLabel(status)} ${cohort.counts[status]}`)
+          const incompleteCount = matchedRows.length - counts.graded;
+          const detail = INCOMPLETE_STATUS_ORDER.filter((status) => counts[status] > 0)
+            .map((status) => `${cohortStatusLabel(status)} ${counts[status]}`)
             .join("，");
           const summaryText = detail
             ? t("grades.missing.summaryWithDetail", {
-                total: cohort.rows.length,
-                graded: cohort.counts.graded,
+                total: matchedRows.length,
+                graded: counts.graded,
                 incomplete: incompleteCount,
                 detail,
               })
             : t("grades.missing.summarySimple", {
-                total: cohort.rows.length,
-                graded: cohort.counts.graded,
+                total: matchedRows.length,
+                graded: counts.graded,
                 incomplete: incompleteCount,
               });
 
@@ -148,19 +178,23 @@ export function SubmissionMatrix({ filter }: { filter: CohortFilter }) {
                   <option value="incomplete">
                     {filterLabel("incomplete", incompleteCount)}
                   </option>
-                  <option value="graded">{filterLabel("graded", cohort.counts.graded)}</option>
-                  <option value="all">{filterLabel("all", cohort.rows.length)}</option>
+                  <option value="graded">{filterLabel("graded", counts.graded)}</option>
+                  <option value="all">{filterLabel("all", matchedRows.length)}</option>
                   {INCOMPLETE_STATUS_ORDER.filter(
-                    (status) => cohort.counts[status] > 0 || status === statusFilter,
+                    (status) => counts[status] > 0 || status === statusFilter,
                   ).map((status) => (
                     <option key={status} value={status}>
-                      {filterLabel(status, cohort.counts[status])}
+                      {filterLabel(status, counts[status])}
                     </option>
                   ))}
                 </Select>
               </Field>
 
-          {visible.length === 0 ? (
+          {matchedRows.length === 0 && normalizedQuery !== "" ? (
+            <p className="muted" data-testid="cohort-query-empty">
+              {t("grades.missing.noStudentMatch", { query: studentQuery.trim() })}
+            </p>
+          ) : visible.length === 0 ? (
             <EmptyState />
           ) : (
             <Table

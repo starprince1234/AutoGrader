@@ -182,6 +182,10 @@ NON_PLURAL_TABLE_NAMES = {
     ("B2", "case_evidence"): "'evidence' is a mass noun; 'case_evidences' is not English",
     ("B3", "event_inbox"): "the conventional name for an idempotent consumer ledger",
     ("B3", "event_outbox"): "the conventional name for a transactional outbox",
+    ("B4", "registration_allowlist"): (
+        "Collective noun ('allowlist' is a single list of permitted student numbers, "
+        "live since migration 20261020_0003)."
+    ),
 }
 
 

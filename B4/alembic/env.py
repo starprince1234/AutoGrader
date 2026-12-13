@@ -6,7 +6,12 @@ from logging.config import fileConfig
 from sqlalchemy import engine_from_config, pool, text
 
 from alembic import context
-from autograder_b4.logging import get_logger, log_operation, structured_module_logging
+from autograder_b4.logging import (
+    attach_host_log_sink,
+    get_logger,
+    log_operation,
+    structured_module_logging,
+)
 
 config = context.config
 if config.config_file_name and config.get_section("loggers"):
@@ -64,7 +69,7 @@ def _run_migrations() -> None:
     from_revision = context.get_context().get_current_revision()
     requested_revision = _revision_argument()
     started = time.monotonic()
-    with structured_module_logging():
+    with attach_host_log_sink(process="b4-migration"), structured_module_logging():
         try:
             with context.begin_transaction():
                 context.run_migrations()

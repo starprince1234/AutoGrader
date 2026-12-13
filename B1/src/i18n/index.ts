@@ -1423,6 +1423,8 @@ export const messages = {
     "grades.noCourse": "当前账号没有可查看的课程。学生需要课程作用域；教师/助教需要课程授权。",
     "grades.noMatch": "没有符合条件的成绩。",
     "grades.empty": "当前条件下还没有成绩。",
+    "grades.studentNotInRoster": "当前课程名单中未找到匹配「{query}」的学生",
+    "grades.studentMatchedNoGrades": "已匹配到 {count} 名名单内学生（{names}），但当前筛选条件下暂无成绩记录",
     "grades.clearFilters": "清除筛选",
     "grades.summaryTitle": "班级汇总",
     "grades.summaryPeople": "{count} 人",
@@ -1528,6 +1530,7 @@ export const messages = {
 "grades.missing.notSubmittedIsNotZero": "「未提交」不等于 0 分：这些学生在当前筛选下没有任何提交记录。",
 "grades.missing.versionUnset": "未选择题目版本：此处的「未提交」表示该课序下没有任何提交记录；选定版本后才是该题未提交。",
 "grades.missing.outsideRoster": "另有 {count} 条提交记录不属于本课序名单（可能来自其他课序或已退课学生），未计入上表。",
+"grades.missing.noStudentMatch": "当前名单中未找到匹配「{query}」的学生",
 "grades.missing.studentId": "学生 ID",
 
     // ---------------------------------------------------------------- P14 用户标签
@@ -1601,6 +1604,8 @@ export const messages = {
 "users.empty": "还没有用户。",
 "users.emptyHint": "创建第一个账号，或先用注册名单让符合资格的学生自助注册。",
 "users.noResults": "没有符合条件的用户。",
+"users.noResultsForQuery": "没有找到匹配「{query}」的用户。",
+"users.clearFilters": "清除筛选",
 "users.forbidden": "没有用户管理权限，该页面仅对管理员开放。",
 "users.unauthorized": "会话已过期（401）。重新登录后返回用户管理页面。",
 "users.signInAgain": "重新登录",

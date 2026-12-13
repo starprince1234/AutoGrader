@@ -165,6 +165,177 @@ def test_request_identifiers_are_generated_when_absent() -> None:
     assert str(given_correlation) == "4bf92f35-77b3-4da6-a3ce-929d0e0e4736"
 
 
+def test_request_identifiers_prefer_valid_correlation_id_header() -> None:
+    explicit_corr = uuid.uuid4()
+    trace_id = "4bf92f3577b34da6a3ce929d0e0e4736"
+    req_id, corr = request_identifiers(
+        f"00-{trace_id}-00f067aa0ba902b7-01",
+        "req-123",
+        f"  {str(explicit_corr).upper()}  ",
+    )
+    assert req_id == "req-123"
+    assert corr == explicit_corr
+
+    # Invalid X-Correlation-ID is ignored and falls back to traceparent
+    req_id2, corr2 = request_identifiers(
+        f"00-{trace_id}-00f067aa0ba902b7-01",
+        "req-456",
+        "not-a-uuid",
+    )
+    assert req_id2 == "req-456"
+    assert str(corr2) == "4bf92f35-77b3-4da6-a3ce-929d0e0e4736"
+
+
+def test_problem_bind_request_context_uses_x_correlation_id() -> None:
+    from starlette.requests import Request
+
+    from autograder_b4.api.problem import bind_request_context
+    from autograder_b4.logging import current_correlation_id, current_request_id, reset_context
+
+    req_id = str(uuid.uuid4())
+    corr_id = str(uuid.uuid4())
+    request = Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/api/v1/probe",
+            "headers": [
+                (b"x-request-id", req_id.encode("ascii")),
+                (b"x-correlation-id", corr_id.encode("ascii")),
+                (b"traceparent", b"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"),
+            ],
+        }
+    )
+    tokens = bind_request_context(request)
+    try:
+        assert request.state.request_id == req_id
+        assert request.state.correlation_id == corr_id
+        assert current_request_id() == req_id
+        assert current_correlation_id() == corr_id
+    finally:
+        reset_context(tokens)
+
+
+def test_attach_host_log_sink_delivers_ops_events_with_structured_module_logging(
+    monkeypatch,
+) -> None:
+    import autograder_host.logs as host_logs
+    import autograder_host.logs.sink as sink_mod
+    from autograder_host.logs.sink import SinkHandler, reset_log_sink_for_tests
+
+    from autograder_b4.logging import (
+        attach_host_log_sink,
+        get_logger,
+        log_operation,
+        structured_module_logging,
+    )
+
+    reset_log_sink_for_tests()
+    captured: list[dict] = []
+    real_attach = sink_mod.attach_log_sink
+    observed_sinks: list[SinkHandler] = []
+
+    def fake_attach(*, process: str = "host", **kwargs) -> SinkHandler:
+        if sink_mod._GLOBAL_SINK is None:
+            sink_mod._GLOBAL_SINK = SinkHandler(
+                process=process,
+                capacity=32,
+                batch_size=10,
+                flush_interval=0.05,
+                write_fn=captured.extend,
+            )
+        sink = real_attach(process=process)
+        observed_sinks.append(sink)
+        return sink
+
+    monkeypatch.setattr(host_logs, "attach_log_sink", fake_attach)
+    try:
+        with attach_host_log_sink(process="b4-migration"), structured_module_logging():
+            # structured_module_logging sets autograder_b4.propagate = False;
+            # SinkHandler must still receive ops.migration.* via the autograder_b4 logger.
+            assert logging.getLogger("autograder_b4").propagate is False
+            log_operation(
+                get_logger("ops.migration"),
+                "ops.migration.applied",
+                from_revision="0001",
+                requested_revision="0002",
+                result_revision="0002",
+                duration_ms=12,
+            )
+
+        assert [row["event"] for row in captured] == ["ops.migration.applied"]
+        assert captured[0]["producer"] == "B4"
+        assert captured[0]["fields"]["duration_ms"] == 12
+        assert sink_mod.get_active_sink() is None
+        assert len(observed_sinks) == 1
+
+        captured.clear()
+        with attach_host_log_sink(process="b4-backup"):
+            log_operation(
+                get_logger("ops.backup"),
+                "ops.backup.completed",
+                schema="b4",
+                bytes_written=1024,
+                duration_ms=5,
+            )
+
+        assert any(row["event"] == "ops.backup.completed" for row in captured)
+        assert captured[0]["producer"] == "B4"
+        assert sink_mod.get_active_sink() is None
+    finally:
+        reset_log_sink_for_tests()
+
+
+def test_attach_host_log_sink_degrades_gracefully_without_config_or_host(
+    monkeypatch,
+) -> None:
+    import sys
+    from pathlib import Path
+
+    import autograder_host.logs as host_logs
+    from autograder_host.logs.sink import get_active_sink, reset_log_sink_for_tests
+
+    from autograder_b4.logging import attach_host_log_sink, get_logger, log_operation
+
+    reset_log_sink_for_tests()
+    monkeypatch.delenv("LOGS_WRITER_DATABASE_URL", raising=False)
+    monkeypatch.setenv(
+        "LOGS_DB_ENV_FILE",
+        str(Path(__file__).resolve().parent / "__missing_logs_db__.env"),
+    )
+
+    # 1. No DB URL / db.env: silently degrades to disabled no-op and cleans up
+    ran = False
+    with attach_host_log_sink(process="b4-migration"):
+        log_operation(get_logger("ops.migration"), "ops.migration.applied", duration_ms=1)
+        ran = True
+    assert ran is True
+    assert get_active_sink() is None
+
+    # 2. Raising attach_log_sink / flush / close never blocks CLI
+    class BrokenSink:
+        def flush(self) -> None:
+            raise RuntimeError("flush failed")
+
+        def close(self) -> None:
+            raise RuntimeError("close failed")
+
+    monkeypatch.setattr(host_logs, "attach_log_sink", lambda **kwargs: BrokenSink())
+    with attach_host_log_sink(process="b4-backup"):
+        pass
+
+    monkeypatch.setattr(
+        host_logs, "attach_log_sink", lambda **kwargs: (_ for _ in ()).throw(OSError("down"))
+    )
+    with attach_host_log_sink(process="b4-backup"):
+        pass
+
+    # 3. autograder_host not installed (ImportError)
+    monkeypatch.setitem(sys.modules, "autograder_host.logs", None)
+    with attach_host_log_sink(process="b4-migration"):
+        log_operation(get_logger("ops.migration"), "ops.migration.applied", duration_ms=2)
+
+
 def test_credentials_never_reach_a_log_line_through_a_handler(
     client, factory, caplog
 ) -> None:

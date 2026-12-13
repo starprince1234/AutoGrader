@@ -254,7 +254,11 @@ describe("P11 成绩筛选、身份关联、导出与深链", () => {
     const exportRequest = stub.requests.find((item) =>
       item.url.pathname.endsWith("/grades/export"),
     );
-    expect(exportRequest?.url.searchParams.get("columns")).toBe("state,evaluation_run_id");
+    expect(exportRequest?.url.searchParams.get("columns")).toBe(
+      "student_number,display_name,course_id,section_id,question_version_id,score,max_score,submitted_at,state,evaluation_run_id",
+    );
+    const successBanner = await screen.findByTestId("export-success");
+    expect(screen.getByTestId("grades-filter-panel")).toContainElement(successBanner);
     stub.restore();
   });
 
@@ -326,20 +330,88 @@ describe("P11 成绩筛选、身份关联、导出与深链", () => {
     await teacher.user.type(queryInput, "20260002");
     expect(screen.queryByText("张三")).toBeNull();
     expect(screen.getByText("李四")).toBeInTheDocument();
+    const cardsTwo = screen.getByTestId("grades-summary-cards");
+    expect(within(cardsTwo).getByTestId("summary-completed")).toHaveTextContent("0 人");
+    expect(within(cardsTwo).getByTestId("summary-unfinished")).toHaveTextContent("1 人");
+    expect(within(cardsTwo).getByTestId("summary-average")).toHaveTextContent("未评分");
+    expect(within(cardsTwo).getByTestId("summary-pass-rate")).toHaveTextContent("未评分");
 
     await teacher.user.clear(queryInput);
     await teacher.user.type(queryInput, "张三");
     expect(screen.getByText("张三")).toBeInTheDocument();
     expect(screen.queryByText("李四")).toBeNull();
+    const cardsOne = screen.getByTestId("grades-summary-cards");
+    expect(within(cardsOne).getByTestId("summary-completed")).toHaveTextContent("1 人");
+    expect(within(cardsOne).getByTestId("summary-unfinished")).toHaveTextContent("0 人");
+    expect(within(cardsOne).getByTestId("summary-average")).toHaveTextContent("90");
+    expect(within(cardsOne).getByTestId("summary-pass-rate")).toHaveTextContent("100%");
+
+    // 匹配到名单内学生但当前筛选无成绩记录
+    await teacher.user.clear(queryInput);
+    await teacher.user.type(queryInput, "王五");
+    const matchedNoGrades = await screen.findByTestId("grades-empty");
+    expect(matchedNoGrades).toHaveAttribute("data-empty-reason", "no-submissions");
+    expect(matchedNoGrades).toHaveTextContent(
+      "已匹配到 1 名名单内学生（王五 20260003），但当前筛选条件下暂无成绩记录",
+    );
+
+    // 课程名单中未找到匹配学生
+    await teacher.user.clear(queryInput);
+    await teacher.user.type(queryInput, "不存在");
+    const notInRoster = await screen.findByTestId("grades-empty");
+    expect(notInRoster).toHaveAttribute("data-empty-reason", "not-in-roster");
+    expect(notInRoster).toHaveTextContent("当前课程名单中未找到匹配「不存在」的学生");
 
     await teacher.user.clear(queryInput);
     expect(screen.getByText("张三")).toBeInTheDocument();
     expect(screen.getByText("李四")).toBeInTheDocument();
+    const cardsAll = screen.getByTestId("grades-summary-cards");
+    expect(within(cardsAll).getByTestId("summary-completed")).toHaveTextContent("1 人");
+    expect(within(cardsAll).getByTestId("summary-unfinished")).toHaveTextContent("2 人");
     teacher.stub.restore();
 
     const student = await openGrades("student");
     expect(screen.queryByTestId("grades-student-query")).toBeNull();
     student.stub.restore();
+  });
+
+  it("D1：section_id 缺失或跨课序时通过 byStudentId 兜底关联学号与姓名，且仍未提交页签同步响应查询", async () => {
+    const teacher = await openGrades("teacher", {
+      gradeRows: [
+        gradeRow({
+          submission_id: "00000000-0000-4000-8000-0000000000e1",
+          section_id: undefined,
+          student_id: STUDENT_ONE,
+          student_number: null,
+          display_name: null,
+          state: "completed",
+          score: 88,
+          max_score: 100,
+          is_pass: true,
+          evaluation_run_id: null,
+        }),
+      ],
+    });
+
+    const table = await screen.findByTestId("grades-table");
+    expect(table).toHaveTextContent("20260001");
+    expect(table).toHaveTextContent("张三");
+
+    // 切到「仍未提交」页签并按学号/姓名查询，统计与列表口径同步过滤
+    await teacher.user.type(screen.getByTestId("grades-student-query"), "王五");
+    await teacher.user.click(screen.getByRole("tab", { name: "仍未提交" }));
+    expect(await screen.findByTestId("cohort-summary")).toHaveTextContent(
+      "共 1 人：已完成 0 人，未完成 1 人（未提交 1）",
+    );
+    expect(screen.getByTestId("cohort-table")).toHaveTextContent("王五");
+    expect(screen.getByTestId("cohort-table")).not.toHaveTextContent("李四");
+
+    await teacher.user.clear(screen.getByTestId("grades-student-query"));
+    await teacher.user.type(screen.getByTestId("grades-student-query"), "查无此人");
+    expect(await screen.findByTestId("cohort-query-empty")).toHaveTextContent(
+      "当前名单中未找到匹配「查无此人」的学生",
+    );
+    teacher.stub.restore();
   });
 
   it("R4：导出覆盖整门课程（无 section_id），文件名含课程", async () => {

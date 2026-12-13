@@ -1,8 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen, fireEvent } from "@testing-library/react";
 import { renderWithProviders } from "../../testing/renderWithProviders";
+import { binaryResponse, installFetchStub, type FetchStub } from "../../testing/httpBoundary";
 import { questionPublic } from "../../testing/contractFixtures";
 import { SafeMarkdown } from "./SafeMarkdown";
+
+let stub: FetchStub | null = null;
+
+afterEach(() => {
+  stub?.restore();
+  stub = null;
+  vi.restoreAllMocks();
+});
 
 function renderStem(source: string) {
   return renderWithProviders(<SafeMarkdown source={source} />);
@@ -137,5 +146,33 @@ describe("富文本渲染（RQ-B-1-40）", () => {
     expect(container.querySelector('a[href^="javascript:"]')).toBeNull();
     expect(container.querySelector("a")).toBeNull();
     expect(screen.getAllByTestId("math-inline")).toHaveLength(2);
+  });
+
+  it("D2：受控题目图形资源（stem-asset）带令牌加载并渲染在 .stem 容器内", async () => {
+    const qid = "00000000-0000-4000-8000-0000000000c1";
+    const aid = "00000000-0000-4000-8000-0000000000c2";
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:stem-asset-1");
+    const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    stub = installFetchStub([
+      {
+        path: `/api/v1/questions/${qid}/assets/${aid}`,
+        respond: () =>
+          binaryResponse({
+            body: "PNG",
+            contentType: "image/png",
+            filename: "example.png",
+          }),
+      },
+    ]);
+
+    const { unmount } = renderStem(`![示例图](/api/v1/questions/${qid}/assets/${aid})`);
+    const img = await screen.findByTestId("stem-asset");
+    expect(img).toHaveAttribute("src", "blob:stem-asset-1");
+    expect(img).toHaveAttribute("alt", "示例图");
+    expect(img.closest(".stem")).not.toBeNull();
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+
+    unmount();
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:stem-asset-1");
   });
 });

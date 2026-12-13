@@ -46,6 +46,9 @@ fi
 "$PYTHON" "$B4_MODULE_ROOT/MAIN/host/wait_for_postgres.py" \
     --dsn "$PLATFORM_DATABASE_URL" --timeout "$POSTGRES_WAIT_SECONDS"
 
+printf '[autograder] provisioning unified logs schema and roles\n'
+"$PYTHON" -m autograder_host.logs.provision
+
 for module in B2 B4 B3; do
     printf '[autograder] applying %s database schema\n' "$module"
     (
@@ -56,6 +59,3 @@ done
 
 printf '[autograder] provisioning B4 least-privilege role\n'
 "$PYTHON" -m autograder_b4.ops.provision
-
-printf '[autograder] provisioning unified logs schema and roles\n'
-"$PYTHON" -m autograder_host.logs.provision

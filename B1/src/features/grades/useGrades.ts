@@ -254,8 +254,7 @@ export async function downloadGradesExport(
       to: filter.toUtc ?? undefined,
       student_id: filter.studentId ?? undefined,
       evaluation_run_id: filter.evaluationRunId ?? undefined,
-      columns:
-        columns.length === 0 ? REQUIRED_EXPORT_FIELDS.join(",") : columns.join(","),
+      columns: Array.from(new Set([...REQUIRED_EXPORT_FIELDS, ...columns])).join(","),
       format,
     },
     accept:

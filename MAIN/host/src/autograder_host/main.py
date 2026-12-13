@@ -22,6 +22,7 @@ from __future__ import annotations
 import importlib.metadata
 import logging
 import os
+import re
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -50,9 +51,25 @@ _CORS_HEADERS = [
     "idempotency-key",
     "last-event-id",
     "traceparent",
+    "x-correlation-id",
     "x-request-id",
 ]
-_CORS_EXPOSE_HEADERS = ["content-disposition", "x-request-id"]
+_CORS_EXPOSE_HEADERS = ["content-disposition", "x-correlation-id", "x-request-id"]
+
+_TRACEPARENT_RE = re.compile(r"^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$")
+
+
+def _parse_traceparent(value: str | None) -> str | None:
+    """Extract the W3C traceparent trace-id as a canonical UUID string, or None."""
+    if not value:
+        return None
+    match = _TRACEPARENT_RE.match(value.strip().lower())
+    if match is None:
+        return None
+    version, trace_id, _span_id, _flags = match.groups()
+    if version == "ff" or trace_id == "0" * 32:
+        return None
+    return str(uuid.UUID(trace_id))
 
 
 def _cors_origins(environ: Mapping[str, str]) -> list[str]:
@@ -172,7 +189,7 @@ def _load_modules() -> list[PlatformModule]:
 
 
 class _RequestContextMiddleware:
-    """Ensure every HTTP request carries a single canonical UUID ``X-Request-ID``."""
+    """Ensure every HTTP request carries canonical UUID ``X-Request-ID`` and ``X-Correlation-ID``."""
 
     def __init__(self, app) -> None:
         self.app = app
@@ -184,32 +201,48 @@ class _RequestContextMiddleware:
 
         headers = list(scope.get("headers") or [])
         raw_req_id: str | None = None
+        raw_corr_id: str | None = None
+        raw_traceparent: str | None = None
         filtered_headers = []
         for k, v in headers:
-            if k.lower() == b"x-request-id":
+            lower_k = k.lower()
+            if lower_k == b"x-request-id":
                 if raw_req_id is None:
                     raw_req_id = v.decode("latin-1", errors="ignore")
+            elif lower_k == b"x-correlation-id":
+                if raw_corr_id is None:
+                    raw_corr_id = v.decode("latin-1", errors="ignore")
             else:
+                if lower_k == b"traceparent" and raw_traceparent is None:
+                    raw_traceparent = v.decode("latin-1", errors="ignore")
                 filtered_headers.append((k, v))
 
         request_id = normalize_uuid(raw_req_id) or str(uuid.uuid4())
+        correlation_id = (
+            normalize_uuid(raw_corr_id)
+            or _parse_traceparent(raw_traceparent)
+            or request_id
+        )
         filtered_headers.append((b"x-request-id", request_id.encode("ascii")))
+        filtered_headers.append((b"x-correlation-id", correlation_id.encode("ascii")))
         scope["headers"] = filtered_headers
         state = scope.setdefault("state", {})
         state["request_id"] = request_id
+        state["correlation_id"] = correlation_id
 
         async def send_with_request_id(message) -> None:
             if message["type"] == "http.response.start":
                 resp_headers = [
                     (k, v)
                     for k, v in (message.get("headers") or [])
-                    if k.lower() != b"x-request-id"
+                    if k.lower() not in {b"x-request-id", b"x-correlation-id"}
                 ]
                 resp_headers.append((b"x-request-id", request_id.encode("ascii")))
+                resp_headers.append((b"x-correlation-id", correlation_id.encode("ascii")))
                 message["headers"] = resp_headers
             await send(message)
 
-        tokens = bind_request_context(request_id=request_id)
+        tokens = bind_request_context(request_id=request_id, correlation_id=correlation_id)
         try:
             await self.app(scope, receive, send_with_request_id)
         finally:

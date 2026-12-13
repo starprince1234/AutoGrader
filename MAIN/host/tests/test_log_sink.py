@@ -10,6 +10,7 @@ import uuid
 from pathlib import Path
 
 import pytest
+from fastapi import Request
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 
@@ -257,3 +258,148 @@ def test_request_id_middleware_generates_and_echoes_uuid(monkeypatch: pytest.Mon
     res2 = client.get("/health/live", headers={"X-Request-ID": custom})
     assert res2.status_code == 200
     assert res2.headers.get("x-request-id") == custom
+
+
+def test_request_context_middleware_correlation_id_traceparent_and_cors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(importlib.metadata, "entry_points", lambda **kwargs: [])
+    monkeypatch.delenv("AUTOGRADER_MODULES", raising=False)
+    monkeypatch.setenv("AUTOGRADER_CORS_ORIGINS", "http://localhost:5173")
+
+    from autograder_host.logs.context import current_correlation_id, current_request_id
+    from autograder_host.logs.sink import reset_log_sink_for_tests
+    from autograder_host.main import create_app
+
+    app = create_app()
+
+    @app.get("/_probe_ctx")
+    def _probe_ctx(request: Request) -> dict[str, object]:
+        rec = logging.LogRecord(
+            name="autograder_b4.probe",
+            level=logging.INFO,
+            pathname=__file__,
+            lineno=1,
+            msg="probe.event",
+            args=(),
+            exc_info=None,
+        )
+        normalized = normalize_log_record(rec, process="host")
+        return {
+            "state_request_id": request.state.request_id,
+            "state_correlation_id": request.state.correlation_id,
+            "header_request_id": request.headers.get("x-request-id"),
+            "header_correlation_id": request.headers.get("x-correlation-id"),
+            "ctx_request_id": current_request_id(),
+            "ctx_correlation_id": current_correlation_id(),
+            "normalized_request_id": normalized["request_id"] if normalized else None,
+            "normalized_correlation_id": normalized["correlation_id"] if normalized else None,
+        }
+
+    try:
+        client = TestClient(app)
+
+        # 1. Explicit X-Correlation-ID wins over traceparent and X-Request-ID
+        req_id = str(uuid.uuid4())
+        corr_id = str(uuid.uuid4())
+        trace_id = "4bf92f3577b34da6a3ce929d0e0e4736"
+        res_corr = client.get(
+            "/_probe_ctx",
+            headers={
+                "X-Request-ID": req_id.upper(),
+                "X-Correlation-ID": corr_id.upper(),
+                "traceparent": f"00-{trace_id}-00f067aa0ba902b7-01",
+            },
+        )
+        assert res_corr.status_code == 200
+        assert res_corr.headers.get("x-request-id") == req_id
+        assert res_corr.headers.get("x-correlation-id") == corr_id
+        body = res_corr.json()
+        assert body["state_request_id"] == req_id
+        assert body["state_correlation_id"] == corr_id
+        assert body["header_request_id"] == req_id
+        assert body["header_correlation_id"] == corr_id
+        assert body["ctx_request_id"] == req_id
+        assert body["ctx_correlation_id"] == corr_id
+        assert body["normalized_request_id"] == req_id
+        assert body["normalized_correlation_id"] == corr_id
+
+        # 2. Invalid X-Correlation-ID falls back to W3C traceparent
+        res_tp = client.get(
+            "/_probe_ctx",
+            headers={
+                "X-Request-ID": req_id,
+                "X-Correlation-ID": "not-a-uuid",
+                "traceparent": f"00-{trace_id}-00f067aa0ba902b7-01",
+            },
+        )
+        assert res_tp.status_code == 200
+        expected_tp_uuid = "4bf92f35-77b3-4da6-a3ce-929d0e0e4736"
+        assert res_tp.headers.get("x-correlation-id") == expected_tp_uuid
+        assert res_tp.json()["normalized_correlation_id"] == expected_tp_uuid
+
+        # 3. Invalid traceparent (ff version or all-zero trace_id) falls back to request_id
+        for bad_tp in (
+            f"ff-{trace_id}-00f067aa0ba902b7-01",
+            f"00-{'0' * 32}-00f067aa0ba902b7-01",
+            "garbage",
+        ):
+            res_bad = client.get(
+                "/_probe_ctx",
+                headers={"X-Request-ID": req_id, "traceparent": bad_tp},
+            )
+            assert res_bad.status_code == 200
+            assert res_bad.headers.get("x-correlation-id") == req_id
+            assert res_bad.json()["normalized_correlation_id"] == req_id
+
+        # 4. Absent headers: generated request_id is reused as correlation_id
+        res_default = client.get("/_probe_ctx")
+        assert res_default.status_code == 200
+        gen_req = res_default.headers.get("x-request-id")
+        gen_corr = res_default.headers.get("x-correlation-id")
+        assert gen_req is not None and gen_corr == gen_req
+        assert str(uuid.UUID(gen_req)) == gen_req
+
+        # 5. CORS allows and exposes x-correlation-id
+        preflight = client.options(
+            "/health/live",
+            headers={
+                "Origin": "http://localhost:5173",
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "x-correlation-id,x-request-id",
+            },
+        )
+        assert preflight.status_code == 200
+        assert "x-correlation-id" in preflight.headers.get("access-control-allow-headers", "").lower()
+
+        cors_get = client.get("/health/live", headers={"Origin": "http://localhost:5173"})
+        assert "x-correlation-id" in cors_get.headers.get("access-control-expose-headers", "").lower()
+    finally:
+        reset_log_sink_for_tests()
+
+
+def test_normalize_log_record_reads_correlation_id() -> None:
+    from autograder_host.logs.context import bind_request_context, reset_request_context
+
+    req_id = str(uuid.uuid4())
+    corr_id = str(uuid.uuid4())
+    tokens = bind_request_context(request_id=req_id, correlation_id=corr_id)
+    try:
+        rec = logging.LogRecord(
+            name="autograder_b4.ops.migration",
+            level=logging.INFO,
+            pathname=__file__,
+            lineno=1,
+            msg="ops.migration.applied",
+            args=(),
+            exc_info=None,
+        )
+        rec.event = "ops.migration.applied"
+        norm = normalize_log_record(rec, process="b4-migration")
+        assert norm is not None
+        assert norm["producer"] == "B4"
+        assert norm["process"] == "host"
+        assert norm["request_id"] == req_id
+        assert norm["correlation_id"] == corr_id
+    finally:
+        reset_request_context(tokens)
