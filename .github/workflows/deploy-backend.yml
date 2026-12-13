@@ -536,7 +536,15 @@ jobs:
           }
           trap cleanup EXIT
 
-          pg_dump -Fc -n b4 -f "$dump_file"
+          pg_container="$(docker ps --format '{{.ID}} {{.Image}}' | awk '$2 ~ /^postgres:17/{print $1; exit}')"
+          test -n "$pg_container"
+          echo "using postgres service container: $pg_container"
+
+          B4_ADMIN_DATABASE_URL="postgresql+psycopg://${PGUSER}:${PGPASSWORD}@${PGHOST}:5432/${PGDATABASE}" \
+            MAIN/.venv/bin/python -m autograder_b4.ops.backup \
+            --container "$pg_container" \
+            --destination "$dump_file"
+
           MAIN/.venv/bin/python - "$dump_file" <<'PY'
           import pathlib, sys
           path = pathlib.Path(sys.argv[1])
@@ -548,7 +556,7 @@ jobs:
 
           psql --dbname postgres --set ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS autograder_restore_drill WITH (FORCE)"
           psql --dbname postgres --set ON_ERROR_STOP=1 -c "CREATE DATABASE autograder_restore_drill"
-          pg_restore --exit-on-error --dbname autograder_restore_drill "$dump_file"
+          docker exec -i "$pg_container" pg_restore --exit-on-error -U "$PGUSER" -d autograder_restore_drill < "$dump_file"
 
           src_tables="$(psql --dbname autograder -At -c "SELECT count(*) FROM pg_tables WHERE schemaname = 'b4'")"
           dst_tables="$(psql --dbname autograder_restore_drill -At -c "SELECT count(*) FROM pg_tables WHERE schemaname = 'b4'")"
