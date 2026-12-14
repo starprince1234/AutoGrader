@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from ..logging import configure_logging, get_logger, log_operation
+from ..logging import attach_host_log_sink, configure_logging, get_logger, log_operation
 
 logger = get_logger("ops.backup")
 
@@ -80,89 +80,90 @@ def create_backup(
     schema: str = DEFAULT_SCHEMA,
 ) -> BackupResult:
     """Dump `schema` with `pg_dump -Fc` inside `container`, recording the outcome."""
-    role, database = _connection_target(admin_dsn)
-    destination = destination.expanduser().resolve()
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    command = [
-        "docker",
-        "exec",
-        container,
-        "pg_dump",
-        "-U",
-        role,
-        "-d",
-        database,
-        "--schema",
-        schema,
-        "-Fc",
-    ]
-    started = time.monotonic()
-    with destination.open("wb") as archive:
-        completed = subprocess.run(
-            command,
-            stdout=archive,
-            stderr=subprocess.PIPE,
-            check=False,
-        )
-    duration_ms = int((time.monotonic() - started) * 1000)
-    if completed.returncode != 0:
-        destination.unlink(missing_ok=True)
-        # `stderr` is a free-text field, so the formatter's redaction applies to it like any
-        # other value; only the exit code and the last line are kept.
-        reason = _last_line(completed.stderr)
-        log_operation(
-            logger,
-            "ops.backup.failed",
-            level=logging.ERROR,
-            schema=schema,
-            database=database,
-            container=container,
-            exit_code=completed.returncode,
-            duration_ms=duration_ms,
-            reason=reason,
-        )
-        raise BackupError(f"pg_dump exited {completed.returncode}: {reason}")
+    with attach_host_log_sink(process="b4-backup"):
+        role, database = _connection_target(admin_dsn)
+        destination = destination.expanduser().resolve()
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        command = [
+            "docker",
+            "exec",
+            container,
+            "pg_dump",
+            "-U",
+            role,
+            "-d",
+            database,
+            "--schema",
+            schema,
+            "-Fc",
+        ]
+        started = time.monotonic()
+        with destination.open("wb") as archive:
+            completed = subprocess.run(
+                command,
+                stdout=archive,
+                stderr=subprocess.PIPE,
+                check=False,
+            )
+        duration_ms = int((time.monotonic() - started) * 1000)
+        if completed.returncode != 0:
+            destination.unlink(missing_ok=True)
+            # `stderr` is a free-text field, so the formatter's redaction applies to it like any
+            # other value; only the exit code and the last line are kept.
+            reason = _last_line(completed.stderr)
+            log_operation(
+                logger,
+                "ops.backup.failed",
+                level=logging.ERROR,
+                schema=schema,
+                database=database,
+                container=container,
+                exit_code=completed.returncode,
+                duration_ms=duration_ms,
+                reason=reason,
+            )
+            raise BackupError(f"pg_dump exited {completed.returncode}: {reason}")
 
-    size = destination.stat().st_size
-    with destination.open("rb") as archive:
-        magic = archive.read(len(CUSTOM_ARCHIVE_MAGIC))
-    if magic != CUSTOM_ARCHIVE_MAGIC:
-        destination.unlink(missing_ok=True)
+        size = destination.stat().st_size
+        with destination.open("rb") as archive:
+            magic = archive.read(len(CUSTOM_ARCHIVE_MAGIC))
+        if magic != CUSTOM_ARCHIVE_MAGIC:
+            destination.unlink(missing_ok=True)
+            log_operation(
+                logger,
+                "ops.backup.failed",
+                level=logging.ERROR,
+                schema=schema,
+                database=database,
+                container=container,
+                exit_code=completed.returncode,
+                duration_ms=duration_ms,
+                reason="the archive does not start with the pg_dump custom-format header",
+            )
+            raise BackupError(
+                f"{destination.name} is not a custom-format archive; it was removed instead of "
+                "being left behind as a file that looks like a backup"
+            )
+        result = BackupResult(
+            destination=destination,
+            bytes_written=size,
+            duration_ms=duration_ms,
+            schema=schema,
+            database=database,
+        )
         log_operation(
             logger,
-            "ops.backup.failed",
-            level=logging.ERROR,
+            "ops.backup.completed",
             schema=schema,
             database=database,
             container=container,
-            exit_code=completed.returncode,
+            # The file name rather than the whole path: the record has to answer "which dump
+            # was taken", and an operator's home directory is not part of that answer.
+            dump=destination.name,
+            bytes_written=size,
             duration_ms=duration_ms,
-            reason="the archive does not start with the pg_dump custom-format header",
         )
-        raise BackupError(
-            f"{destination.name} is not a custom-format archive; it was removed instead of "
-            "being left behind as a file that looks like a backup"
-        )
-    result = BackupResult(
-        destination=destination,
-        bytes_written=size,
-        duration_ms=duration_ms,
-        schema=schema,
-        database=database,
-    )
-    log_operation(
-        logger,
-        "ops.backup.completed",
-        schema=schema,
-        database=database,
-        container=container,
-        # The file name rather than the whole path: the record has to answer "which dump
-        # was taken", and an operator's home directory is not part of that answer.
-        dump=destination.name,
-        bytes_written=size,
-        duration_ms=duration_ms,
-    )
-    return result
+        return result
 
 
 def _last_line(output: bytes) -> str:

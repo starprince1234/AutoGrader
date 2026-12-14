@@ -38,7 +38,9 @@ def problem_response(error: ProblemError, request: Request) -> JSONResponse:
 def bind_request_context(request: Request) -> object:
     """Resolve the identifiers and bind them for the duration of the request."""
     request_id, correlation_id = request_identifiers(
-        request.headers.get("traceparent"), request.headers.get("X-Request-ID")
+        request.headers.get("traceparent"),
+        request.headers.get("X-Request-ID"),
+        request.headers.get("X-Correlation-ID"),
     )
     request.state.request_id = request_id
     request.state.correlation_id = str(correlation_id)

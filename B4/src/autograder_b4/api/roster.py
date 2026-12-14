@@ -14,6 +14,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import Connection, select
+from starlette.concurrency import run_in_threadpool
 
 from ..authorization import resolve_principal
 from ..db.tables import classes, courses, sections
@@ -165,7 +166,8 @@ def build_roster_router(state: B4State, dependencies: Dependencies) -> APIRouter
             section, course_code = _resolve_target(connection, course_id, section_id, class_id)
             caller = resolve_principal(connection, caller.user_id)
             ensure_course_write(principal=caller, course_id=course_id, dependencies=dependencies)
-        view = create_import(
+        view = await run_in_threadpool(
+            create_import,
             engine,
             filename=filename,
             content=content,

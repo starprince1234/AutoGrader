@@ -224,6 +224,18 @@ describe("用户标签：列表与状态（P14 / RQ-B-4-50）", () => {
     expect(await screen.findByTestId("users-no-results")).toHaveTextContent(
       "没有符合条件的用户。",
     );
+    expect(screen.getByTestId("clear-users-filters")).toBeInTheDocument();
+
+    await user.type(screen.getByTestId("user-query-filter"), "张无忌");
+    expect(await screen.findByTestId("users-no-results")).toHaveTextContent(
+      "没有找到匹配「张无忌」的用户。",
+    );
+    await user.click(screen.getByTestId("clear-users-filters"));
+    expect(screen.getByTestId("user-role-filter")).toHaveValue("");
+    expect(screen.getByTestId("user-status-filter")).toHaveValue("active");
+    expect(screen.getByTestId("user-class-filter")).toHaveValue("");
+    expect(screen.getByTestId("user-query-filter")).toHaveValue("");
+    expect(await screen.findByTestId("users-table")).toBeInTheDocument();
   });
 
   it("列表 403 显示权限拒绝，不是空表格", async () => {

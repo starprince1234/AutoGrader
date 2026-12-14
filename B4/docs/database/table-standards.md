@@ -72,12 +72,13 @@
 > `test_undeclared_lookalikes_are_still_reported`（不得漏报）、
 > `test_a_declaration_cannot_launder_a_table`（声明不能洗白）三向都钉住。
 
-### 2.4 表名不需要复数的两种情况
+### 2.4 表名不需要复数的例外情况
 
-- `event_inbox` / `event_outbox`：该模式的通用命名，且 `inbox`/`outbox` 不是可数名词；
-- `case_evidence`：`evidence` 是不可数名词，`case_evidences` 不是英文。
+- `("B3", "event_inbox")` / `("B3", "event_outbox")`：该模式的通用命名，且 `inbox`/`outbox` 不是可数名词；
+- `("B2", "case_evidence")`：`evidence` 是不可数名词，`case_evidences` 不是英文；
+- `("B4", "registration_allowlist")`：集合名词（`allowlist` 表示允许注册学号的单一白名单集合，自迁移 `20261020_0003` 起上线）。
 
-两者都在 `NON_PLURAL_TABLE_NAMES` 中**按 `(模块, 表名)` 精确声明**；
+以上例外都在 `NON_PLURAL_TABLE_NAMES` 中**按 `(模块, 表名)` 精确声明**；
 其它任何单数表名（包括 `event_inbox_backup` 这类"看着像"的名字）仍然是违规。
 
 ## 3. 时间
@@ -152,10 +153,10 @@
   "确实符合该原型"（摘要键的 64 位检查、枚举键的取值集合、复合键的列数）。因此**声明既不能漏，也不能滥用**。
 - **不会静默通过**：统计"识别到的 DDL 语句数"，某模块为 0 即报违规（正则/AST 失效会失败而不是放过）；
   测试另外钉住全仓语句数下限。
-- **实测（2026-09-19，原型补全后）**：`migrations: 137 DDL statements in 16 files, 56 violation(s)`
-  ——**35 条主键约束未命名 + 21 条 `timestamptz` 未声明 `(3)`，全部位于 B2/B3；B4 自身 0 条**。
-  `--scope catalog` 对真实 `b4` schema 为 0 条。
-  补全原型前该命令是 68 条，其中 **12 条是对正确设计的误判**（5 条复合主键、3 条表名非复数、
-  2 条主键非 uuid、2 条主键列不以 `_id` 结尾）——这 12 条已随 §2.1–§2.4 消失，另外 56 条真违规**一条未减**。
+- **实测（2026-12-13，补充 `("B4", "registration_allowlist")` 集合名词例外后）**：
+  `migrations: 281 checked DDL statements in 52 files (+246 seen but not modelled: ALTER/DROP/DO/...), 28 violation(s)`
+  ——全部位于 B2（14 条）与 B3（14 条）；**B4 自身 0 条违规**。
+  `--scope catalog` 对真实 `b4` schema 为 0 条（由 `verify-database` CI 实时验证）。
+  （历史基准 2026-09-19：`migrations: 137 DDL statements in 16 files, 56 violation(s)`，补全原型消除了 12 条误判，其余 56 条真违规由 B2/B3 各自修复。）
   MAIN 对此的裁决是 `../../MAIN/docs/phases/active/phase-01-integration-runtime.md` §12.2（E16）。
   **按任务边界，B2/B3 的违规由各自模块修复，B4 只报告。**

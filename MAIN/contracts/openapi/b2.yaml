@@ -169,6 +169,27 @@ paths:
         '403': {$ref: './common.yaml#/components/responses/Forbidden'}
         '404': {$ref: './common.yaml#/components/responses/NotFound'}
 
+  /api/v1/evaluation-runs/{evaluation_run_id}/rejection-details:
+    parameters:
+      - {name: evaluation_run_id, in: path, required: true, schema: {$ref: './common.yaml#/components/schemas/Uuid'}}
+    get:
+      operationId: getEvaluationRejectionDetails
+      summary: Read the recorded static/security findings for a rejected run
+      description: |
+        A rejected run has no evaluation report, but the static and security findings that
+        caused the rejection are already persisted. This read-only endpoint returns those
+        recorded facts; it never re-runs a check and never recomputes a decision.
+      tags: [evaluation]
+      responses:
+        '200':
+          description: Recorded rejection findings.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EvaluationRejectionDetails'}
+        '401': {$ref: './common.yaml#/components/responses/Unauthorized'}
+        '403': {$ref: './common.yaml#/components/responses/Forbidden'}
+        '404': {$ref: './common.yaml#/components/responses/NotFound'}
+
   /api/v1/evaluation-runs/{evaluation_run_id}/report:
     parameters:
       - {name: evaluation_run_id, in: path, required: true, schema: {$ref: './common.yaml#/components/schemas/Uuid'}}
@@ -1936,6 +1957,41 @@ components:
             is auditable from outside: a reader can see that student source and protected
             content were not among the inputs, instead of having to trust that they were not.
           items: {type: string, minLength: 1, maxLength: 100}
+      additionalProperties: false
+
+    EvaluationRejectionDetails:
+      type: object
+      required: [evaluation_run_id, state, static_findings, security_findings]
+      properties:
+        evaluation_run_id: {$ref: './common.yaml#/components/schemas/Uuid'}
+        state: {type: string}
+        static_findings:
+          type: array
+          items:
+            type: object
+            required: [rule_id, severity, file, message, blocking]
+            properties:
+              rule_id: {type: string}
+              severity: {type: string}
+              file: {type: string}
+              line: {type: [integer, "null"]}
+              column_number: {type: [integer, "null"]}
+              message: {type: string}
+              blocking: {type: boolean}
+            additionalProperties: false
+        security_findings:
+          type: array
+          items:
+            type: object
+            required: [category, severity, detected_in, message, blocking]
+            properties:
+              category: {type: string}
+              severity: {type: string}
+              detected_in: {type: string}
+              rule_id: {type: [string, "null"]}
+              message: {type: string}
+              blocking: {type: boolean}
+            additionalProperties: false
       additionalProperties: false
 
     EvaluationRunView:

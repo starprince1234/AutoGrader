@@ -6,6 +6,8 @@ API unit 使用 `DelegateSubgroup=payload` 将主进程放入委派子组，使 
 
 学生提交由 `autograder-worker.service` 消费；该服务使用独立的 systemd 委派 cgroup，以非 root 身份运行。API 的参考答案检验和 worker 的学生评测使用工作区根下同一文件锁，确保两条路径合计至多一个沙箱作业。发布时先等待 worker 完成当前提交并退出，再停止 API；worker 收到 SIGTERM 后不再领取下一份提交。`TimeoutStopSec=infinity` 避免强行中断并丢失在途评测，因此异常情况下发布可能等待较长时间，需要检查 worker 状态与日志。
 
+题目答题统计由 `autograder-b3-consumer.service`（`python -m autograder_b3.consumer_cli`）维护：它消费 `autograder.v1.evaluation.completed`、写入 `b3.event_inbox` 与预聚合统计表，并顺带把 B3 自己的 outbox 投递到 NATS。没有这个 unit 时评测完成事件只留在事件流里，`GET /api/v1/questions/{id}/statistics` 恒返回 `attempt_count=0`，`RQ-B-3-30` 在验收上不成立。消费者使用 `B3_DATABASE_URL`（最小权限角色），只监听 loopback；它不依赖 API 进程，API 重启期间继续消费，失败由 `Restart=on-failure` 重试。
+
 生产沙箱还要求 `/etc/subuid` 和 `/etc/subgid` 分别为 `autograder` 分配不与其他账号或现有分配重叠的 subordinate ID，并安装具备对应文件能力的 `/usr/bin/newuidmap`、`/usr/bin/newgidmap`。2026-11-06 已各分配一个 ID：231072。unit 的 `NoNewPrivileges=false` 允许这两个映射工具取得文件能力，也意味着服务进程不再享有 systemd 的全局 `NoNewPrivileges` 保护；nsjail 仍为被隔离程序启用 no_new_privs、seccomp、网络隔离和资源上限。迁移到新主机前须重新核查 ID 是否空闲并分配，不能盲目复制该数字。日常发布不改动这些宿主设置。
 
 前端 DNS 与 Vercel 自定义域名已按用户交接记录完成。2026-10-19 通过 SSH 实测服务器为 OpenCloudOS 9.6 x86_64、Docker Compose 5.4.0、cgroup v2。首次生产预检当时通过：4 CPU、3655 MiB RAM（当时可用 1602 MiB）、`/var/lib` 所在磁盘总量 39 GiB/可用 15 GiB，首部署项目、卷、服务及目标端口无冲突。第一次部署随后中断，服务器失败后的只读状态记录如下；当前发布流程见 §2。

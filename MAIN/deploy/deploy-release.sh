@@ -42,7 +42,7 @@ runuser --preserve-environment --user autograder -- \
 
 # A fresh host has no installed units yet; "stop the previous release" must be a no-op there
 # instead of aborting the deployment (systemctl stop fails for unknown units).
-for unit in autograder-worker.service autograder.service; do
+for unit in autograder-worker.service autograder-b3-consumer.service autograder.service; do
     if systemctl cat "$unit" >/dev/null 2>&1; then
         systemctl stop "$unit"
     fi
@@ -57,6 +57,7 @@ chmod -R g+rX,o-rwx "$release"
 chmod 0755 "$release"
 install -m 0644 "$release/MAIN/deploy/autograder.service" /etc/systemd/system/autograder.service
 install -m 0644 "$release/MAIN/deploy/autograder-worker.service" /etc/systemd/system/autograder-worker.service
+install -m 0644 "$release/MAIN/deploy/autograder-b3-consumer.service" /etc/systemd/system/autograder-b3-consumer.service
 install -m 0644 "$release/MAIN/deploy/cloudflared.service" /etc/systemd/system/cloudflared.service
 install -m 0644 "$release/MAIN/deploy/autograder-intake.service" /etc/systemd/system/autograder-intake.service
 install -m 0644 "$release/MAIN/deploy/autograder-intake.timer" /etc/systemd/system/autograder-intake.timer
@@ -97,6 +98,12 @@ wait_ready http://127.0.0.1:18000/health/ready 30 || \
     fail "API is not ready; candidate and service state retained for diagnosis"
 systemctl enable --now autograder-worker.service
 systemctl is-active --quiet autograder-worker.service || fail "evaluation worker did not start"
+# B3 的统计消费者：没有它，评测完成事件只会留在 NATS 里，题库的答题统计恒为 0
+# （RQ-B-3-30）。它只依赖 PostgreSQL/NATS 与已迁移的 b3 schema，因此在 API 就绪、
+# 事件流确保存在之后再启动，并在启动后用 `is-active` 明确判一次成败。
+systemctl enable --now autograder-b3-consumer.service
+systemctl is-active --quiet autograder-b3-consumer.service || \
+    fail "B3 statistics consumer did not start"
 systemctl enable cloudflared.service
 systemctl restart cloudflared.service
 wait_ready https://api.91idc.me/health/ready 12 || \

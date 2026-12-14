@@ -2,7 +2,12 @@ import { useState } from "react";
 import { Drawer, InlineLoader } from "../../ui/components";
 import { t } from "../../i18n";
 import { describeApiError, isApiError } from "../../api/problem";
-import { downloadSubmissionFile } from "../submission/useSubmissionFile";
+import {
+  downloadSubmissionFile,
+  MAX_ANSWER_PREVIEW_CHARS,
+  useSubmissionFileText,
+} from "../submission/useSubmissionFile";
+import { useSubmissionView } from "../submission/useSubmission";
 import {
   useIntakeMessage,
   useManualGrade,
@@ -18,6 +23,62 @@ import {
  * 2. **这次是首评还是改分**——改分必须写理由，服务端缺理由会 409，这里先拦一道；
  * 3. **乐观锁**：把读到的 `updated_at` 原样带回，别人先改过就会得到 409 而不是覆盖。
  */
+function SubmissionAnswerFile({
+  submissionId,
+  path,
+}: {
+  submissionId: string;
+  path: string;
+}) {
+  const file = useSubmissionFileText(submissionId, path);
+  const [downloadError, setDownloadError] = useState<unknown>(null);
+  const preview =
+    typeof file.data === "string" && file.data.length > MAX_ANSWER_PREVIEW_CHARS
+      ? file.data.slice(0, MAX_ANSWER_PREVIEW_CHARS)
+      : file.data;
+
+  return (
+    <section className="stack" data-testid={`manual-answer-${path}`}>
+      <div className="inline">
+        <strong>{path}</strong>
+        <button
+          type="button"
+          className="button button--ghost"
+          data-testid={`manual-answer-download-${path}`}
+          onClick={() => {
+            setDownloadError(null);
+            void downloadSubmissionFile(submissionId, path).catch(setDownloadError);
+          }}
+        >
+          {t("manualGrade.download", { name: path })}
+        </button>
+      </div>
+      {file.isPending ? <InlineLoader /> : null}
+      {file.isError ? (
+        <p className="form-error" data-testid={`manual-answer-error-${path}`}>
+          {describeApiError(file.error)}
+        </p>
+      ) : null}
+      {typeof preview === "string" ? (
+        <pre className="intake-body" data-testid={`manual-answer-body-${path}`}>
+          {preview}
+        </pre>
+      ) : null}
+      {typeof file.data === "string" &&
+      file.data.length > MAX_ANSWER_PREVIEW_CHARS ? (
+        <p className="muted">
+          {t("manualGrade.truncated")}
+        </p>
+      ) : null}
+      {downloadError ? (
+        <p className="form-error" data-testid="manual-answer-download-error">
+          {describeApiError(downloadError)}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 export function ManualGradeDrawer({
   submissionId,
   onClose,
@@ -44,6 +105,7 @@ export function ManualGradeDrawer({
   const setGrade = useSetManualGrade();
   const release = useReleaseManualGrade();
   const intake = useIntakeMessage(submissionId);
+  const submission = useSubmissionView(submissionId);
 
   const parsed = Number(score);
   const scoreValid = score.trim() !== "" && Number.isFinite(parsed) && parsed >= 0 && parsed <= 100;
@@ -94,9 +156,27 @@ export function ManualGradeDrawer({
             </p>
           ) : null}
           {intake.data === null ? (
-            <p className="muted" data-testid="intake-none">
-              {t("manualGrade.noMessage")}
-            </p>
+            <div data-testid="manual-web-answer">
+              {submission.isPending ? <InlineLoader /> : null}
+              {submission.isError ? (
+                <p className="form-error">{describeApiError(submission.error)}</p>
+              ) : null}
+              {submission.data ? (
+                <>
+                  <p className="muted">{t("manualGrade.webUploadHint")}</p>
+                  {(submission.data.files ?? []).map((file) => (
+                    <SubmissionAnswerFile
+                      key={file.path}
+                      submissionId={submissionId}
+                      path={file.path}
+                    />
+                  ))}
+                  {(submission.data.files ?? []).length === 0 ? (
+                    <p className="muted">{t("manualGrade.noFiles")}</p>
+                  ) : null}
+                </>
+              ) : null}
+            </div>
           ) : null}
           {intake.data ? (
             <div data-testid="intake-message">

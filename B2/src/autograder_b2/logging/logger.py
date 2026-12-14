@@ -254,18 +254,34 @@ def log_event(
     """
     payload: dict[str, object] = dict(fields or {})
     payload.update(extra)
+    # 同步执行上下文里的关联标识。只靠 formatter 读 ContextVar 在组合宿主里不够：
+    # 宿主用 SinkHandler 直接处理 LogRecord，不一定经过本模块的 formatter；把标识同时
+    # 放到 record 顶层，宿主的 normalize_log_record 才能落到 logs.log_events 的列上。
+    context = current_context()
+    for name in ("request_id", "correlation_id", "submission_id", "evaluation_run_id", "stage"):
+        if name in payload:
+            continue
+        value = getattr(context, name, None)
+        if value:
+            payload[name] = value
     sanitized = redaction.sanitize_fields(payload)
+    correlation_extra = {
+        name: sanitized.fields[name]
+        for name in ("request_id", "correlation_id", "submission_id", "evaluation_run_id", "stage")
+        if name in sanitized.fields
+    }
     logger.log(
         level,
         event,
         extra={
+            **correlation_extra,
             B2_EVENT_KEY: {
                 "event": event,
                 "fields": sanitized.fields,
                 "bounded": _BOUNDED,
                 "dropped": sanitized.dropped,
                 "dropped_forbidden": sanitized.dropped_forbidden,
-            }
+            },
         },
     )
     return sanitized.fields

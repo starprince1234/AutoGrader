@@ -1121,11 +1121,15 @@ export function AssignmentWorkspace({
                         )
                       ) : null}{" "}
                       <StatusPill
-                        tone={questionStateTone(
-                          resultQuestionState,
-                        )}
+                        tone={
+                          resultState === "rejected"
+                            ? "warn"
+                            : questionStateTone(resultQuestionState)
+                        }
                       >
-                        {questionStateLabel(resultQuestionState)}
+                        {resultState === "rejected"
+                          ? t("grades.state.rejected")
+                          : questionStateLabel(resultQuestionState)}
                       </StatusPill>
                     </p>
                     <div className="inline">
@@ -1152,7 +1156,7 @@ export function AssignmentWorkspace({
                   </div>
                 ) : null}
 
-                {displayRunId !== null ? (
+                {displayRunId !== null && resultState === "completed" ? (
                   <CommentarySection runId={displayRunId} showAdvisory={false} />
                 ) : null}
 

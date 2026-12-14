@@ -18,8 +18,15 @@ from autograder_b4.roster.parsers import (
     MEDIA_TYPE_XLS,
     MEDIA_TYPE_XLSX,
     UnsupportedDocument,
+    _extract_document_metadata,
+    _parse_pdf_lines,
     detect_media_type,
     parse_roster,
+)
+from autograder_b4.roster.pdf_ocr import (
+    OcrBox,
+    reconstruct_card_grid,
+    reconstruct_tabular_lines,
 )
 from autograder_b4.roster.table import MAX_COLUMNS, MAX_ROWS, RosterParseError
 from autograder_b4.roster.validation import (
@@ -383,3 +390,89 @@ def test_parse_allowlist_file_formats_and_class_name():
     # Real BIFF XLS is parsed cleanly (and rejects non-13-digit student numbers cleanly)
     with pytest.raises(AllowlistError, match="13 位数字"):
         parse_allowlist_file(filename="synthetic.xls", content=FIXTURE_XLS.read_bytes())
+
+
+def test_extract_metadata_supports_urp_course_and_underscore():
+    meta = _extract_document_metadata(
+        [["课程\uff1a现代软件工程 (双语) (304064030_04)  上课教师\uff1a杨凯"]]
+    )
+    assert meta is not None
+    assert meta.course_name == "现代软件工程 (双语)"
+    assert meta.course_code == "304064030"
+    assert meta.section_code == "04"
+    assert meta.instructor == "杨凯"
+
+
+def _box(page: int, x0: float, y0: float, w: float, h: float, text: str) -> OcrBox:
+    return OcrBox(
+        page=page,
+        x0=x0,
+        y0=y0,
+        x1=x0 + w,
+        y1=y0 + h,
+        cx=x0 + w / 2.0,
+        cy=y0 + h / 2.0,
+        width=w,
+        height=h,
+        text=text,
+    )
+
+
+def test_ocr_card_grid_ignores_photo_stamps_and_orders_cards():
+    boxes = [
+        _box(1, 100, 120, 320, 24, "课程\uff1a现代软件工程 (双语) (304064030_04)"),
+        _box(1, 600, 120, 160, 24, "上课教师\uff1a杨凯"),
+        # Portrait watermark stamped ABOVE student 1's name must NOT be paired.
+        _box(1, 110, 280, 110, 18, "23512107160854"),
+        _box(1, 120, 320, 80, 24, "王远贵"),
+        _box(1, 100, 360, 130, 20, "2023141460359"),
+        _box(1, 320, 320, 80, 24, "金智超"),
+        _box(1, 300, 360, 130, 20, "2024141460017"),
+        _box(2, 120, 180, 80, 24, "吉国荣"),
+        _box(2, 100, 220, 130, 20, "2024141460564"),
+    ]
+    table = reconstruct_card_grid(boxes, extract_metadata=_extract_document_metadata)
+    assert table is not None
+    assert table.metadata is not None
+    assert table.metadata.course_code == "304064030"
+    assert table.metadata.section_code == "04"
+    assert table.metadata.instructor == "杨凯"
+    assert [(r.cells["姓名"], r.cells["学号"]) for r in table.rows] == [
+        ("王远贵", "2023141460359"),
+        ("金智超", "2024141460017"),
+        ("吉国荣", "2024141460564"),
+    ]
+
+
+def test_ocr_tabular_reconstruction_parses_headers_and_rows():
+    boxes = [
+        _box(1, 60, 40, 240, 20, "课程信息\uff1aPython(08-1)"),
+        _box(1, 60, 90, 50, 20, "序号"),
+        _box(1, 160, 90, 60, 20, "学号"),
+        _box(1, 280, 90, 60, 20, "姓名"),
+        _box(1, 60, 130, 30, 20, "1"),
+        _box(1, 150, 130, 110, 20, "2024141460192"),
+        _box(1, 280, 130, 60, 20, "黄俊杰"),
+    ]
+    lines = reconstruct_tabular_lines(boxes)
+    table = _parse_pdf_lines(lines)
+    assert table.metadata is not None
+    assert table.metadata.course_code == "08"
+    assert [(r.cells["学号"], r.cells["姓名"]) for r in table.rows] == [
+        ("2024141460192", "黄俊杰")
+    ]
+
+
+def test_collect_mapping_warnings_flags_mixed_clipped_student_numbers():
+    clipped_csv = (
+        "学号,姓名\n2024141460192,黄俊杰\n20241414600,于天名\n20241414604,郭三媛\n"
+    ).encode()
+    clipped_table = parse_roster(clipped_csv, MEDIA_TYPE_CSV)
+    clipped_map = propose_mapping(clipped_table).mapping
+    warnings = collect_mapping_warnings(clipped_table, clipped_map)
+    assert any("不足 13 位" in w for w in warnings)
+
+    uniform_short_csv = "学号,姓名\n20260001,Alice\n20260002,Bob\n".encode()
+    uniform_table = parse_roster(uniform_short_csv, MEDIA_TYPE_CSV)
+    uniform_map = propose_mapping(uniform_table).mapping
+    assert collect_mapping_warnings(uniform_table, uniform_map) == ()

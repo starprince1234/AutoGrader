@@ -13,6 +13,7 @@ export type InlineNode =
   | { type: "strong"; children: InlineNode[] }
   | { type: "em"; children: InlineNode[] }
   | { type: "code"; value: string }
+  | { type: "math_inline"; value: string }
   | { type: "link"; href: string; children: InlineNode[] }
   | { type: "image"; src: string; alt: string };
 
@@ -20,6 +21,7 @@ export type BlockNode =
   | { type: "heading"; level: 1 | 2 | 3 | 4 | 5 | 6; children: InlineNode[] }
   | { type: "paragraph"; children: InlineNode[] }
   | { type: "code_block"; language: string | null; value: string }
+  | { type: "math_block"; value: string }
   | { type: "list"; ordered: boolean; items: InlineNode[][] }
   | { type: "blockquote"; children: BlockNode[] }
   | { type: "table"; header: InlineNode[][]; rows: InlineNode[][][] };
@@ -36,9 +38,134 @@ function splitTableRow(line: string): string[] {
   return trimmed.split("|").map((cell) => cell.trim());
 }
 
+function matchInlineParenMath(
+  input: string,
+  startIndex: number,
+): { value: string; length: number } | null {
+  if (!input.startsWith("\\(", startIndex)) return null;
+  let i = startIndex + 2;
+  while (i < input.length) {
+    const ch = input[i];
+    if (ch === "\n" || ch === "\r") return null;
+    if (ch === "`" && /^`[^`\n\r]+`/.test(input.slice(i))) {
+      return null;
+    }
+    if (ch === "\\" && i + 1 < input.length) {
+      if (input[i + 1] === ")") {
+        const value = input.slice(startIndex + 2, i).trim();
+        if (value === "") return null;
+        return { value, length: i + 2 - startIndex };
+      }
+      i += 2;
+      continue;
+    }
+    i += 1;
+  }
+  return null;
+}
+
+function matchInlineDollarMath(
+  input: string,
+  startIndex: number,
+): { value: string; length: number } | null {
+  if (input[startIndex] !== "$") return null;
+  const firstChar = input[startIndex + 1];
+  if (!firstChar || /\s/.test(firstChar) || firstChar === "$") {
+    return null;
+  }
+
+  let i = startIndex + 1;
+  while (i < input.length) {
+    const ch = input[i];
+    if (ch === "\n" || ch === "\r") return null;
+    if (ch === "`" && /^`[^`\n\r]+`/.test(input.slice(i))) {
+      return null;
+    }
+    if (ch === "\\") {
+      if (i + 1 < input.length && input[i + 1] !== "\n" && input[i + 1] !== "\r") {
+        i += 2;
+        continue;
+      }
+      return null;
+    }
+    if (ch === "$") {
+      if (i === startIndex + 1 || /\s/.test(input[i - 1])) {
+        return null;
+      }
+      const after = input[i + 1] ?? "";
+      if (/[0-9]/.test(after)) {
+        return null;
+      }
+      const value = input.slice(startIndex + 1, i);
+      return { value, length: i + 1 - startIndex };
+    }
+    i += 1;
+  }
+  return null;
+}
+
+function matchBlockMath(
+  lines: string[],
+  startIndex: number,
+): { value: string; nextIndex: number } | null {
+  const line = lines[startIndex];
+
+  const singleDollar = /^\s*\$\$(.+)\$\$\s*$/.exec(line);
+  if (singleDollar && !singleDollar[1].includes("$$")) {
+    const value = singleDollar[1].trim();
+    if (value !== "") return { value, nextIndex: startIndex + 1 };
+  }
+
+  const singleBracket = /^\s*\\\[(.+)\\\]\s*$/.exec(line);
+  if (singleBracket && !singleBracket[1].includes("\\]")) {
+    const value = singleBracket[1].trim();
+    if (value !== "") return { value, nextIndex: startIndex + 1 };
+  }
+
+  const multiDollarOpen = /^\s*\$\$(.*)$/.exec(line);
+  if (multiDollarOpen && !multiDollarOpen[1].includes("$$")) {
+    for (let cursor = startIndex + 1; cursor < lines.length; cursor += 1) {
+      if (FENCE.test(lines[cursor])) break;
+      const closeMatch = /^(.*?)\$\$\s*$/.exec(lines[cursor]);
+      if (closeMatch && !closeMatch[1].includes("$$")) {
+        const value = [
+          multiDollarOpen[1],
+          ...lines.slice(startIndex + 1, cursor),
+          closeMatch[1],
+        ]
+          .join("\n")
+          .trim();
+        if (value === "") return null;
+        return { value, nextIndex: cursor + 1 };
+      }
+    }
+  }
+
+  const multiBracketOpen = /^\s*\\\[(.*)$/.exec(line);
+  if (multiBracketOpen && !multiBracketOpen[1].includes("\\]")) {
+    for (let cursor = startIndex + 1; cursor < lines.length; cursor += 1) {
+      if (FENCE.test(lines[cursor])) break;
+      const closeMatch = /^(.*?)\\\]\s*$/.exec(lines[cursor]);
+      if (closeMatch && !closeMatch[1].includes("\\]")) {
+        const value = [
+          multiBracketOpen[1],
+          ...lines.slice(startIndex + 1, cursor),
+          closeMatch[1],
+        ]
+          .join("\n")
+          .trim();
+        if (value === "") return null;
+        return { value, nextIndex: cursor + 1 };
+      }
+    }
+  }
+
+  return null;
+}
+
 /**
  * 行内解析。刻意不支持嵌套链接、原始 HTML、自动链接（避免把不可控字符串变成可点击/可执行内容）。
- * 解析顺序即安全边界：代码片段先被"吃掉"，其中的 `*`/`[]`/`<>` 不再被解释。
+ * 解析顺序即安全边界：代码片段与数学公式先被"吃掉"，其中的 `*`/`_`/`[]`/`<>` 不再被解释。
  */
 export function parseInline(input: string): InlineNode[] {
   const nodes: InlineNode[] = [];
@@ -60,6 +187,34 @@ export function parseInline(input: string): InlineNode[] {
       flushText();
       nodes.push({ type: "code", value: code[1] });
       index += code[0].length;
+      continue;
+    }
+
+    if (rest.startsWith("\\$")) {
+      buffer += "$";
+      index += 2;
+      continue;
+    }
+
+    const parenMath = matchInlineParenMath(input, index);
+    if (parenMath) {
+      flushText();
+      nodes.push({ type: "math_inline", value: parenMath.value });
+      index += parenMath.length;
+      continue;
+    }
+
+    if (rest.startsWith("$$")) {
+      buffer += "$$";
+      index += 2;
+      continue;
+    }
+
+    const dollarMath = matchInlineDollarMath(input, index);
+    if (dollarMath) {
+      flushText();
+      nodes.push({ type: "math_inline", value: dollarMath.value });
+      index += dollarMath.length;
       continue;
     }
 
@@ -132,6 +287,13 @@ export function parseMarkdown(source: string): BlockNode[] {
       continue;
     }
 
+    const blockMath = matchBlockMath(lines, index);
+    if (blockMath) {
+      blocks.push({ type: "math_block", value: blockMath.value });
+      index = blockMath.nextIndex;
+      continue;
+    }
+
     const heading = HEADING.exec(line);
     if (heading) {
       const level = Math.min(heading[1].length, 6) as 1 | 2 | 3 | 4 | 5 | 6;
@@ -155,7 +317,12 @@ export function parseMarkdown(source: string): BlockNode[] {
       const header = splitTableRow(line).map(parseInline);
       index += 2;
       const rows: InlineNode[][][] = [];
-      while (index < lines.length && lines[index].includes("|") && lines[index].trim() !== "") {
+      while (
+        index < lines.length &&
+        lines[index].includes("|") &&
+        lines[index].trim() !== "" &&
+        matchBlockMath(lines, index) === null
+      ) {
         rows.push(splitTableRow(lines[index]).map(parseInline));
         index += 1;
       }
@@ -186,7 +353,8 @@ export function parseMarkdown(source: string): BlockNode[] {
         HEADING.test(current) ||
         QUOTE.test(current) ||
         UNORDERED.test(current) ||
-        ORDERED.test(current)
+        ORDERED.test(current) ||
+        matchBlockMath(lines, index) !== null
       ) {
         break;
       }

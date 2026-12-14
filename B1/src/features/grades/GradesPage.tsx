@@ -191,22 +191,25 @@ export function GradesPage({
   }, [courseSectionIds, loaded]);
   const identities = useGradeIdentities(sectionIds, cohortView);
 
+  const normalizedStudentQuery = cohortView ? studentQuery.trim().toLowerCase() : "";
+
   const displayRows = useMemo<DisplayRow[]>(() => {
-    const query = cohortView ? studentQuery.trim().toLowerCase() : "";
     const rows = loaded
       .map((row) => ({
         row,
         identity: cohortView
           ? (identities.bySectionAndStudent.get(
               identityKey(row.section_id ?? "", row.student_id),
-            ) ?? null)
+            ) ??
+            identities.byStudentId.get(row.student_id) ??
+            null)
           : null,
       }))
       .filter((entry) => {
-        if (!query) return true;
+        if (!normalizedStudentQuery) return true;
         const number = (entry.identity?.studentNumber ?? entry.row.student_number ?? "").toLowerCase();
         const name = (entry.identity?.displayName ?? entry.row.display_name ?? "").toLowerCase();
-        return number.includes(query) || name.includes(query);
+        return number.includes(normalizedStudentQuery) || name.includes(normalizedStudentQuery);
       });
     return rows.sort((a, b) => {
       const numberA = a.identity?.studentNumber ?? a.row.student_number ?? "";
@@ -214,11 +217,14 @@ export function GradesPage({
       if (numberA !== numberB) return numberA.localeCompare(numberB);
       return a.row.student_id.localeCompare(b.row.student_id);
     });
-  }, [loaded, identities.bySectionAndStudent, cohortView, studentQuery]);
+  }, [loaded, identities.bySectionAndStudent, identities.byStudentId, cohortView, normalizedStudentQuery]);
 
-  const rowsForSummary = useMemo(() => loaded, [loaded]);
+  const rowsForSummary = useMemo(
+    () => (normalizedStudentQuery !== "" ? displayRows.map((entry) => entry.row) : loaded),
+    [displayRows, loaded, normalizedStudentQuery],
+  );
   const summary = useMemo(() => summarizeLoadedRows(rowsForSummary), [rowsForSummary]);
-  const rosterForSummary = useMemo(() => {
+  const baseRosterForSummary = useMemo(() => {
     if (identities.rosterRows.length === 0) return [];
     if (filter.sectionId) {
       return identities.rosterRows.filter((row) => row.section_id === filter.sectionId);
@@ -229,6 +235,14 @@ export function GradesPage({
     }
     return identities.rosterRows;
   }, [courseSectionIds, filter.sectionId, identities.rosterRows]);
+  const rosterForSummary = useMemo(() => {
+    if (normalizedStudentQuery === "") return baseRosterForSummary;
+    return baseRosterForSummary.filter(
+      (row) =>
+        row.student_number.toLowerCase().includes(normalizedStudentQuery) ||
+        row.display_name.toLowerCase().includes(normalizedStudentQuery),
+    );
+  }, [baseRosterForSummary, normalizedStudentQuery]);
 
   const { completedCount, unfinishedCount } = useMemo(() => {
     if (!identities.isError && rosterForSummary.length > 0) {
@@ -429,16 +443,40 @@ export function GradesPage({
       ) : grades.isError ? (
         <ErrorState error={grades.error} />
       ) : displayRows.length === 0 ? (
-        <div className="stack">
-          <p className="muted" data-testid="grades-empty">
-            {filtersActive ? t("grades.noMatch") : t("grades.empty")}
-          </p>
-          {filtersActive ? (
-            <button type="button" className="button" data-testid="clear-grades-filters" onClick={clearFilters}>
-              {t("grades.clearFilters")}
-            </button>
-          ) : null}
-        </div>
+        (() => {
+          let emptyReason = filtersActive ? "no-match" : "empty";
+          let emptyText = filtersActive ? t("grades.noMatch") : t("grades.empty");
+          if (normalizedStudentQuery !== "" && !identities.isError) {
+            if (rosterForSummary.length === 0) {
+              emptyReason = "not-in-roster";
+              emptyText = t("grades.studentNotInRoster", { query: studentQuery.trim() });
+            } else {
+              emptyReason = "no-submissions";
+              const preview = rosterForSummary
+                .slice(0, 3)
+                .map((item) => `${item.display_name} ${item.student_number}`.trim())
+                .join("、");
+              const names =
+                rosterForSummary.length > 3 ? `${preview} 等` : preview;
+              emptyText = t("grades.studentMatchedNoGrades", {
+                count: rosterForSummary.length,
+                names,
+              });
+            }
+          }
+          return (
+            <div className="stack">
+              <p className="muted" data-testid="grades-empty" data-empty-reason={emptyReason}>
+                {emptyText}
+              </p>
+              {filtersActive ? (
+                <button type="button" className="button" data-testid="clear-grades-filters" onClick={clearFilters}>
+                  {t("grades.clearFilters")}
+                </button>
+              ) : null}
+            </div>
+          );
+        })()
       ) : (
         <Table<DisplayRow>
           testId="grades-table"
@@ -640,7 +678,7 @@ export function GradesPage({
     <div className="stack">
       <PageTitle>{t("nav.grades")}</PageTitle>
 
-      <Panel title={t("grades.filterTitle")}>
+      <Panel title={t("grades.filterTitle")} testId="grades-filter-panel">
         <div className="form-grid">
           <Field label={t("grades.course")} htmlFor="grades-course">
             <Select
@@ -841,6 +879,12 @@ export function GradesPage({
           </div>
         ) : null}
 
+        {exportMessage ? (
+          <Banner tone="success" testId="export-success">
+            {exportMessage}
+          </Banner>
+        ) : null}
+
         {courseOptions.length === 0 && courses.isError ? <ErrorState error={courses.error} /> : null}
         {sections.isError ? <ErrorState error={sections.error} /> : null}
         {questionOptions.isError ? <ErrorState error={questionOptions.error} /> : null}
@@ -889,6 +933,7 @@ export function GradesPage({
                     questionVersionIds:
                       filter.questionVersionId === null ? null : [filter.questionVersionId],
                   }}
+                  studentQuery={cohortView ? studentQuery : ""}
                 />
               ),
             },
@@ -977,11 +1022,24 @@ export function GradesPage({
                 onClick={async () => {
                   setExportError(null);
                   setExportMessage(null);
+                  const queryActive = studentQuery.trim() !== "";
+                  const matchedStudentIds = [
+                    ...new Set(displayRows.map((entry) => entry.row.student_id)),
+                  ];
+                  if (queryActive && matchedStudentIds.length !== 1) {
+                    // 页面查询是本地过滤；导出必须把同一个学生带到 B2，否则会导出其他人。
+                    setExportError(new Error(t("grades.exportStudentFilter")));
+                    return;
+                  }
+                  const exportFilter: GradeFilter =
+                    queryActive && matchedStudentIds.length === 1
+                      ? { ...filter, studentId: matchedStudentIds[0] }
+                      : filter;
                   setExporting(true);
                   const requestId = newRequestId();
                   try {
                     const result = await downloadGradesExport(
-                      filter,
+                      exportFilter,
                       format,
                       selectedColumns,
                     );
@@ -1026,12 +1084,6 @@ export function GradesPage({
             ) : null}
           </div>
         </Modal>
-      ) : null}
-
-      {exportMessage ? (
-        <Banner tone="success" testId="export-success">
-          {exportMessage}
-        </Banner>
       ) : null}
 
       {drilldownRunId ? (

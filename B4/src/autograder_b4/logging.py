@@ -257,6 +257,57 @@ def structured_module_logging(level: int | str = logging.INFO) -> Iterator[None]
         module_logger.setLevel(previous_level)
 
 
+@contextmanager
+def attach_host_log_sink(process: str) -> Iterator[None]:
+    """Attach MAIN's unified log sink when available, degrading silently to no-op.
+
+    Standalone B4 CLIs (migrations, backups) may run without ``autograder_host``
+    installed or without ``LOGS_WRITER_DATABASE_URL`` / ``db.env`` configured; any
+    unavailability or write error must never block the CLI.
+    """
+    try:
+        import autograder_host.logs as host_logs
+    except ImportError:
+        yield
+        return
+    attach_log_sink = getattr(host_logs, "attach_log_sink", None)
+    if not callable(attach_log_sink):
+        yield
+        return
+
+    get_active_sink = getattr(host_logs, "get_active_sink", None)
+    reset_log_sink = getattr(host_logs, "reset_log_sink_for_tests", None)
+    was_active = get_active_sink() is not None if callable(get_active_sink) else False
+    sink = None
+    try:
+        sink = attach_log_sink(process=process)
+    except Exception:  # noqa: BLE001 - optional host sink must never block B4 CLIs
+        sink = None
+    try:
+        yield
+    finally:
+        if sink is not None:
+            try:
+                flush = getattr(sink, "flush", None)
+                if callable(flush):
+                    flush()
+            except Exception:  # noqa: BLE001 - best-effort flush on CLI exit
+                pass
+            if not was_active:
+                try:
+                    close = getattr(sink, "close", None)
+                    if callable(close):
+                        close()
+                except Exception:  # noqa: BLE001 - best-effort close on CLI exit
+                    pass
+                if callable(get_active_sink) and callable(reset_log_sink):
+                    try:
+                        if get_active_sink() is sink:
+                            reset_log_sink()
+                    except Exception:  # noqa: BLE001 - best-effort cleanup
+                        pass
+
+
 def log_operation(
     logger: logging.Logger,
     event: str,
@@ -290,10 +341,28 @@ def parse_traceparent(value: str | None) -> uuid.UUID | None:
     return uuid.UUID(match.group("trace_id"))
 
 
+def _parse_uuid(value: str | None) -> uuid.UUID | None:
+    if not value:
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    try:
+        return uuid.UUID(text)
+    except ValueError:
+        return None
+
+
 def request_identifiers(
-    traceparent: str | None, request_id_header: str | None
+    traceparent: str | None,
+    request_id_header: str | None,
+    correlation_id_header: str | None = None,
 ) -> tuple[str, uuid.UUID]:
     """Resolve `(request_id, correlation_id)` for one request, generating what is absent."""
     resolved_request = (request_id_header or "").strip() or str(uuid.uuid4())
-    correlation = parse_traceparent(traceparent) or uuid.uuid4()
+    correlation = (
+        _parse_uuid(correlation_id_header)
+        or parse_traceparent(traceparent)
+        or uuid.uuid4()
+    )
     return resolved_request, correlation

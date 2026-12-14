@@ -20,6 +20,8 @@ export type GradeFilter = {
   /** UTC RFC 3339（页面把本地输入转成它）；`null` = 不限制。 */
   fromUtc?: string | null;
   toUtc?: string | null;
+  /** 服务端也支持按学生 ID 收窄；导出时用于把“学号/姓名查询”带到 B2，而不是只过滤页面。 */
+  studentId?: string | null;
   /** P10 → P11 深链：只看这一次运行对应的提交。授权作用域仍由服务端判定。 */
   evaluationRunId?: string | null;
 };
@@ -46,6 +48,7 @@ export function useGrades(filter: GradeFilter, options?: { enabled?: boolean }) 
       question_version_id: filter.questionVersionId ?? undefined,
       from: filter.fromUtc ?? undefined,
       to: filter.toUtc ?? undefined,
+      student_id: filter.studentId ?? undefined,
       evaluation_run_id: filter.evaluationRunId ?? undefined,
     }),
     enabled: Boolean(filter.courseId) && (options?.enabled ?? true),
@@ -59,6 +62,7 @@ export function useGrades(filter: GradeFilter, options?: { enabled?: boolean }) 
           question_version_id: filter.questionVersionId ?? undefined,
           from: filter.fromUtc ?? undefined,
           to: filter.toUtc ?? undefined,
+          student_id: filter.studentId ?? undefined,
           evaluation_run_id: filter.evaluationRunId ?? undefined,
           limit: GRADE_PAGE_SIZE,
           cursor: pageParam ?? undefined,
@@ -140,6 +144,41 @@ export function useEvaluationReport(runId: string | null, view: "student" | "tea
   });
 }
 
+/** 被拒绝运行的已记录明细：静态规则与安全检查的逐条结论。 */
+export type RejectionDetails = {
+  evaluation_run_id: string;
+  state: string;
+  static_findings: Array<{
+    rule_id: string;
+    severity: string;
+    file: string;
+    line: number | null;
+    column_number: number | null;
+    message: string;
+    blocking: boolean;
+  }>;
+  security_findings: Array<{
+    category: string;
+    severity: string;
+    detected_in: string;
+    rule_id: string | null;
+    message: string;
+    blocking: boolean;
+  }>;
+};
+
+export function useRejectionDetails(runId: string | null, enabled: boolean) {
+  return useQuery({
+    queryKey: ["rejection-details", runId ?? ""],
+    enabled: enabled && Boolean(runId),
+    retry: false,
+    queryFn: async (): Promise<RejectionDetails> =>
+      apiRequest<RejectionDetails>(
+        `/api/v1/evaluation-runs/${encodeURIComponent(runId as string)}/rejection-details`,
+      ),
+  });
+}
+
 /**
  * 成绩行的三种可用性，供"我交了没有"这类判定视图使用。
  *
@@ -213,9 +252,9 @@ export async function downloadGradesExport(
       question_version_id: filter.questionVersionId ?? undefined,
       from: filter.fromUtc ?? undefined,
       to: filter.toUtc ?? undefined,
+      student_id: filter.studentId ?? undefined,
       evaluation_run_id: filter.evaluationRunId ?? undefined,
-      columns:
-        columns.length === 0 ? REQUIRED_EXPORT_FIELDS.join(",") : columns.join(","),
+      columns: Array.from(new Set([...REQUIRED_EXPORT_FIELDS, ...columns])).join(","),
       format,
     },
     accept:

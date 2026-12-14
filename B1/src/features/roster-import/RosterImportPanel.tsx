@@ -228,7 +228,7 @@ function classifyUploadError(error: unknown): string {
     return `PDF 文件已加密，请解密后重试：${raw}`;
   }
   if (lowered.includes("scanned") || lowered.includes("no extractable text")) {
-    return `检测到扫描件或无文本可提取的 PDF（不支持 OCR）：${raw}`;
+    return `检测到空白或模糊扫描件 PDF（OCR 未能提取有效名单）：${raw}`;
   }
   if (
     lowered.includes("limit") ||

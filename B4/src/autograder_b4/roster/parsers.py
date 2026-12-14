@@ -60,17 +60,19 @@ MAX_PDF_CHARS = 500_000
 CSV_SUFFIX = ".csv"
 
 _COURSE_INFO_RE = re.compile(
-    r"课程信息[\uff1a:]\s*(.+?)\s*[(\uff08]\s*([A-Za-z0-9_-]+?)\s*-\s*([A-Za-z0-9_-]+?)\s*[)\uff09]"
+    r"课程(?:信息)?[\uff1a:]\s*(.+?)\s*[(\uff08]\s*([A-Za-z0-9_-]+?)\s*[-_]\s*([A-Za-z0-9]+?)\s*[)\uff09]"
 )
 _SEMESTER_RE = re.compile(r"(\d{4}-\d{4}学年[^\s选名]*)")
-_INSTRUCTOR_RE = re.compile(r"任课教师[\uff1a:]\s*([^\s]+(?:\s+[^\s]+)*?)(?:\s{2,}|上课|$)")
+_INSTRUCTOR_RE = re.compile(
+    r"(?:任课|上课)教师[\uff1a:]\s*([^\s]+(?:\s+[^\s]+)*?)(?:\s{2,}|上课|$)"
+)
 _PDF_COL_SPLIT_RE = re.compile(r"\t+|\s{2,}")
 _PDF_PAGE_FOOTER_RE = re.compile(
     r"^(?:第\s*\d+\s*页(?:\s*/\s*共\s*\d+\s*页)?|page\s+\d+(?:\s*(?:/|of)\s*\d+)?|\d+\s*/\s*\d+)$",
     re.IGNORECASE,
 )
 _PDF_METADATA_LINE_RE = re.compile(
-    r"^(?:(?:课程信息|上课时间|上课地点|任课教师)[\uff1a:]|\d{4}-\d{4}学年[^\n]*名单)"
+    r"^(?:(?:课程信息|课程|上课时间|上课地点|任课教师|上课教师)[\uff1a:]|\d{4}-\d{4}学年[^\n]*名单)"
 )
 _PDF_STUDENT_NUMBER_HINT_RE = re.compile(r"\d{8,}")
 
@@ -464,10 +466,19 @@ def parse_pdf(content: bytes) -> RosterTable:
             lines.append(line.strip())
 
     if not any(lines):
-        raise RosterParseError(
-            "the PDF contains no extractable text (scanned or image-only PDFs are not supported)"
+        from .pdf_ocr import parse_pdf_via_ocr
+
+        return parse_pdf_via_ocr(
+            content,
+            page_count=page_count,
+            parse_lines=_parse_pdf_lines,
+            extract_metadata=_extract_document_metadata,
         )
 
+    return _parse_pdf_lines(lines)
+
+
+def _parse_pdf_lines(lines: list[str]) -> RosterTable:
     detected_norm_header: list[str] | None = None
     extra_metadata_rows: list[list[str]] = []
     pre_header_seen = 0

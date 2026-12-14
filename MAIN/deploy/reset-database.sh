@@ -17,6 +17,10 @@ mapfile -t containers < <(docker ps \
 
 # Stop producers/consumers before deleting the three application schemas.
 systemctl stop autograder.service
+# 统计消费者持有 b3 的连接；不停掉它，DROP SCHEMA b3 会被活动连接挡住。
+if systemctl cat autograder-b3-consumer.service >/dev/null 2>&1; then
+    systemctl stop autograder-b3-consumer.service
+fi
 docker exec -i "${containers[0]}" sh -c \
     'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' <<'SQL'
 BEGIN;

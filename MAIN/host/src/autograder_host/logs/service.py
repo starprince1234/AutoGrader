@@ -214,6 +214,7 @@ def get_trace(
             log_events.c.request_id == canonical,
             log_events.c.correlation_id == canonical,
             log_events.c.submission_id == canonical,
+            log_events.c.evaluation_run_id == canonical,
         )
     ]
     if not principal.is_admin:

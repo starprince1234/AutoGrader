@@ -58,6 +58,9 @@ ignore = ["B008", "E501", "I001"]
 [tool.pytest.ini_options]
 testpaths = ["host/tests"]
 
+[tool.uv]
+override-dependencies = ["opencv-python; sys_platform == 'never'"]
+
 [tool.uv.sources]
 autograder-b2 = { path = "../B2" }
 autograder-b3 = { path = "../B3" }

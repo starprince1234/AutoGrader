@@ -26,6 +26,8 @@ const MAX_ROSTER_PAGES = 20;
 export type IdentityMaps = {
   /** `${section_id}:${student_id}` → 身份。 */
   bySectionAndStudent: Map<string, GradeIdentity>;
+  /** 按课程已加载名单以 `student_id` 做兜底映射。 */
+  byStudentId: Map<string, GradeIdentity>;
   /** 对应课序下完整去重后的名单行。 */
   rosterRows: EnrollmentPublic[];
   isLoading: boolean;
@@ -90,14 +92,18 @@ export function useGradeIdentities(sectionIds: readonly string[], enabled: boole
     })),
   });
 
-  const { bySectionAndStudent, rosterRows } = useMemo(() => {
+  const { bySectionAndStudent, byStudentId, rosterRows } = useMemo(() => {
     const merged = new Map<string, GradeIdentity>();
+    const fallbackByStudentId = new Map<string, GradeIdentity>();
     const dedupedRows = new Map<string, EnrollmentPublic>();
     queries.forEach((query, index) => {
       const sectionId = unique[index];
       if (!sectionId || !query.data) return;
       for (const [studentId, identity] of query.data.identities) {
         merged.set(identityKey(sectionId, studentId), identity);
+        if (!fallbackByStudentId.has(studentId)) {
+          fallbackByStudentId.set(studentId, identity);
+        }
       }
       for (const row of query.data.rows) {
         if (!dedupedRows.has(row.enrollment_id)) {
@@ -107,12 +113,14 @@ export function useGradeIdentities(sectionIds: readonly string[], enabled: boole
     });
     return {
       bySectionAndStudent: merged,
+      byStudentId: fallbackByStudentId,
       rosterRows: Array.from(dedupedRows.values()),
     };
   }, [queries, unique]);
 
   return {
     bySectionAndStudent,
+    byStudentId,
     rosterRows,
     isLoading: queries.some((query) => query.isPending),
     isError: queries.some((query) => query.isError),

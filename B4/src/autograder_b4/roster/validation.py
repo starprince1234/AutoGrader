@@ -94,10 +94,23 @@ def collect_mapping_warnings(table: RosterTable, mapping: dict[str, str]) -> tup
     student_col = mapping.get(FIELD_STUDENT_NUMBER)
     if not student_col:
         return ()
+    warnings: list[str] = []
     for row in table.rows:
         if student_col in row.numeric_columns or student_col in row.non_integer_columns:
-            return (NUMERIC_STUDENT_NUMBER_WARNING,)
-    return ()
+            warnings.append(NUMERIC_STUDENT_NUMBER_WARNING)
+            break
+
+    numbers = [table.value(row, student_col).strip() for row in table.rows]
+    digit_numbers = [num for num in numbers if num.isdigit()]
+    if any(len(num) == 13 for num in digit_numbers):
+        short_count = sum(1 for num in digit_numbers if len(num) < 13)
+        if short_count > 0:
+            warnings.append(
+                f"检测到 {short_count} 行学号不足 13 位"
+                "\uff08可能因原 PDF 打印边缘截断\uff09\uff0c请核对并在导入后补充\uff0c"
+                "或横向缩放重新导出 PDF"
+            )
+    return tuple(warnings)
 
 
 @dataclass(frozen=True)

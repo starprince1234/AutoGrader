@@ -1,0 +1,46 @@
+[Unit]
+# B3 的异步工作：消费 `autograder.v1.evaluation.completed`（评测完成事件）并维护
+# 题目答题统计（RQ-B-3-30），同时把 B3 自己的 outbox（`question.version.published`）
+# 投递到 NATS。
+#
+# 为什么是独立 unit 而不是宿主里的后台线程：事件处理会做同步数据库写入，和 API 共用一个
+# 事件循环会把"评测完成"的延迟转嫁给教师端的同步请求；独立进程也让它能独立重启，而
+# 不必中断正在服务的 API。
+#
+# 不 `Requires=autograder.service`：消费者只依赖 PostgreSQL、NATS 和 B3 的表结构，
+# API 重启期间它应当继续消费；连不上时由 Restart=on-failure 重试。
+Description=AutoGrader B3 statistics consumer (evaluation.completed -> question statistics)
+After=network-online.target docker.service autograder.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+User=autograder
+Group=autograder
+WorkingDirectory=/opt/autograder/current/MAIN
+EnvironmentFile=/etc/autograder/runtime.env
+Environment=PYTHONUNBUFFERED=1
+Environment=HTTP_PROXY=http://127.0.0.1:7893
+Environment=HTTPS_PROXY=http://127.0.0.1:7893
+Environment=http_proxy=http://127.0.0.1:7893
+Environment=https_proxy=http://127.0.0.1:7893
+Environment=NO_PROXY=localhost,127.0.0.1,::1
+Environment=no_proxy=localhost,127.0.0.1,::1
+ExecStart=/opt/autograder/current/MAIN/.venv/bin/python -m autograder_b3.consumer_cli
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=30s
+UMask=0077
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+# 消费者只写数据库和 NATS；工作区与产物目录属于 B2，它不需要。
+ReadWritePaths=/var/lib/autograder
+MemoryMax=192M
+CPUQuota=50%
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

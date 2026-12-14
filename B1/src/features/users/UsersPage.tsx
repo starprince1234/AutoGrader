@@ -431,9 +431,28 @@ export function UsersPage({
               </div>
             </div>
           ) : (
-            <p className="muted" data-testid="users-no-results">
-              {t("users.noResults")}
-            </p>
+            <div className="stack">
+              <p className="muted" data-testid="users-no-results">
+                {queryFilter.trim() !== ""
+                  ? t("users.noResultsForQuery", { query: queryFilter.trim() })
+                  : t("users.noResults")}
+              </p>
+              <div className="inline">
+                <button
+                  type="button"
+                  className="button"
+                  data-testid="clear-users-filters"
+                  onClick={() => {
+                    setRoleFilter("");
+                    setStatusFilter("active");
+                    setClassFilter("");
+                    setQueryFilter("");
+                  }}
+                >
+                  {t("users.clearFilters")}
+                </button>
+              </div>
+            </div>
           )
         ) : (
           <Table<UserSummary>

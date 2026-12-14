@@ -485,7 +485,7 @@ class EvaluationOrchestrator:
                         workspace = self._prepare_workspace(submission, run_id)
                     with self._stage("static_analysis"):
                         static = self._run_static(
-                            submission, run_id, view, workspace, block_on_static=False
+                            submission, run_id, view, workspace
                         )
                     with self._stage("security_decision"):
                         security = self._run_security(submission, run_id, view, workspace)

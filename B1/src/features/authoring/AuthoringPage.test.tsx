@@ -2414,3 +2414,70 @@ describe("刷新恢复本地草稿", () => {
     expect(await screen.findByTestId("authoring-title")).toHaveValue("改了一半的标题");
   });
 });
+
+describe("题干 LaTeX 公式编辑与实时预览", () => {
+  it("输入 Markdown 与行内/块级 LaTeX 公式时在预览区实时渲染 KaTeX", async () => {
+    stub = installFetchStub(baseRoutes());
+    const user = userEvent.setup();
+    await signIn("teacher1", "pw");
+    renderAuthoring(null);
+
+    await goToStep(user, "stem");
+    const stemInput = screen.getByLabelText("题干");
+    await user.type(stemInput, "已知 $E = mc^2$，求：\n\n$$\\frac{a}{b}$$");
+
+    const preview = await screen.findByTestId("authoring-preview-stem");
+    const inlineMath = preview.querySelector('[data-testid="math-inline"]');
+    const blockMath = preview.querySelector('[data-testid="math-block"]');
+    expect(inlineMath).not.toBeNull();
+    expect(blockMath).not.toBeNull();
+    expect(preview.querySelectorAll(".katex").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("点击行内公式与块级公式快捷按钮可插入公式模板并包裹选中文本", async () => {
+    stub = installFetchStub(baseRoutes());
+    const user = userEvent.setup();
+    await signIn("teacher1", "pw");
+    renderAuthoring(null);
+
+    await goToStep(user, "stem");
+    const stemInput = screen.getByLabelText("题干") as HTMLTextAreaElement;
+
+    // 1. 光标处无选中文本时，点击「行内公式」插入 `$x^2$` 并选中 `x^2`。
+    await user.click(screen.getByTestId("insert-inline-math"));
+    expect(stemInput.value).toBe("$x^2$");
+    expect(stemInput.selectionStart).toBe(1);
+    expect(stemInput.selectionEnd).toBe(4);
+    expect(document.activeElement).toBe(stemInput);
+
+    let preview = await screen.findByTestId("authoring-preview-stem");
+    expect(preview.querySelector('[data-testid="math-inline"] .katex')).not.toBeNull();
+
+    // 2. 选中一段文字后点击「行内公式」，将其包裹在 `$...$` 中。
+    await user.clear(stemInput);
+    await user.type(stemInput, "a + b");
+    stemInput.setSelectionRange(0, 5);
+    await user.click(screen.getByTestId("insert-inline-math"));
+    expect(stemInput.value).toBe("$a + b$");
+    expect(stemInput.selectionStart).toBe(1);
+    expect(stemInput.selectionEnd).toBe(6);
+
+    // 3. 光标在末尾点击「块级公式」，插入独立公式块模板并更新预览。
+    stemInput.setSelectionRange(stemInput.value.length, stemInput.value.length);
+    await user.click(screen.getByTestId("insert-block-math"));
+    expect(stemInput.value).toBe("$a + b$\n$$\n\\sum_{i=1}^{n} i\n$$\n");
+    preview = await screen.findByTestId("authoring-preview-stem");
+    expect(preview.querySelector('[data-testid="math-inline"] .katex')).not.toBeNull();
+    expect(preview.querySelector('[data-testid="math-block"] .katex')).not.toBeNull();
+
+    // 4. 选中一段文字后点击「块级公式」，将其包裹在 `\n$$\n...\n$$\n` 中。
+    await user.clear(stemInput);
+    await user.type(stemInput, "E = mc^2");
+    stemInput.setSelectionRange(0, 8);
+    await user.click(screen.getByTestId("insert-block-math"));
+    expect(stemInput.value).toBe("\n$$\nE = mc^2\n$$\n");
+    expect(stemInput.selectionStart).toBe(4);
+    expect(stemInput.selectionEnd).toBe(12);
+    expect(document.activeElement).toBe(stemInput);
+  });
+});

@@ -366,9 +366,14 @@ describe("成绩查询（RQ-B-1-30）", () => {
     );
     expect(exportRequest?.url.searchParams.get("course_id")).toBe(UUID_A);
     expect(exportRequest?.url.searchParams.get("format")).toBe("csv");
+    expect(exportRequest?.url.searchParams.get("columns")).toBe(
+      "student_number,display_name,course_id,section_id,question_version_id,score,max_score,submitted_at",
+    );
     // 导出与页面共用同一筛选范围：没有输入时间就不发送 from/to。
     expect(exportRequest?.url.searchParams.get("from")).toBeNull();
-    expect(await screen.findByTestId("export-success")).toHaveTextContent("成绩已下载");
+    const successBanner = await screen.findByTestId("export-success");
+    expect(successBanner).toHaveTextContent("成绩已下载");
+    expect(screen.getByTestId("grades-filter-panel")).toContainElement(successBanner);
     stub.restore();
   });
 
