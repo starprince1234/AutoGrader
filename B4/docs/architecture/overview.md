@@ -58,6 +58,6 @@ infra 层（PostgreSQL 连接、NATS JetStream、Ed25519 密钥/JWKS、结构化
   注册表据此只做集合包含校验，方向以 `module.yaml` 为准。
 - `MAIN/infra/postgres/init.sql` 只建 schema，**无角色供给**：供给由 B4 自己的
   `ops/provision.py` 承担（不修改 MAIN 的文件）。
-- JetStream 配额（0.25 GB）为配置值并对齐资源账本，**实测占用计量待补**。
+- JetStream 配额（0.25 GB = `268,435,456` 字节）已对齐资源账本并具备实测计量命令（`ops.messaging metrics`）：CI `verify-database`（Run `#49127301184`）已实测三条 stream 配额合计 `268,435,456` 字节、存储占用 `76` 字节（`0.00%`）；真实生产流量下的长期淘汰采样由平台运维持续观测。
 - 契约侧三处缺口（描述文字与属性名不符、无解析说明字段、无课程级角色授予 operation）见
   `../api/contract.md` 与 `../collaboration/interfaces.md`。

@@ -144,7 +144,7 @@
   与 `op.create_table`/`create_index`/`add_column`/`create_*_constraint` 两种写法；字符串字面量、`--`/`/* */`
   注释与 `$$…$$` 体在结构扫描前被遮蔽（注释不遮蔽会让尾随注释变成**下一列**的前缀）。**主键每表只判定一次**，
   在读完整个表体之后——摘要/枚举检查可能出现在主键之后。
-- **静态可判定规则**（与 §1–§4 一一对应）：表名 snake_case 且复数（§2.4 声明的两个名字除外）；
+- **静态可判定规则**（与 §1–§4 一一对应）：表名 snake_case 且复数（§2.4 声明的例外表名除外）；
   列名 snake_case；`<entity>_id` 单列 UUID 主键且约束名 `pk_<table>`（§2.1–§2.3 声明的原型表按其前置条件
   校验，见下）；`ix_<table>_<cols>` / `uq_<table>_<cols>` / `fk_<table>_<ref>` / `ck_<table>_<rule>` 前缀；
   `created_at`/`updated_at` 为 `timestamptz(3)`；其它 `*_at` 不得为裸 `timestamp`；

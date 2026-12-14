@@ -12,12 +12,15 @@ from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Cm, Pt
 
-ROOT = pathlib.Path(r"D:\projectlsy\AutoGrader\B1\docs\acceptance")
+ROOT = pathlib.Path(__file__).resolve().parents[2] / "B1" / "docs" / "acceptance"
 SHOTS = ROOT / "screenshots"
 
-DATE = "2026-12-10"
+DATE = "2026-12-10（初验）；2026-12-13（D1–D3 复测通过）"
 SITE = "https://www.91idc.me/"
-DEPLOY = "4a29d9e 之后的最新前端包（index-*）+ 后端 releases/e0f203f 起"
+DEPLOY = (
+    "初验：4a29d9e 之后前端包 + 后端 releases/e0f203f 起；"
+    "复测：commit 0a5c66c（GitHub Actions Run #49127301184，运行版本 0a5c66c6788ef463e183ea8cd9771b7305df8fb9-49127301184-1）"
+)
 
 # ------------------------------------------------------------------ 文档内容（单一数据源）
 # 每项：需求项原文 → 小项列表（名称 / 前端页面图 / 操作步骤[(文字, 图)] / 结论 / 备注）
@@ -31,11 +34,14 @@ REQUIREMENTS = [
                 "page": ("用户管理页：账号列表按姓名 / 用户名 / 学号 / 所属班级 / 角色 / 状态展示，右侧是「筛选」与「创建用户」。",
                          "b1-1-10-01-users-list.png"),
                 "ops": [
-                    ("在「关键词」里输入 testuser，验证按账号检索（此处同时暴露了缺陷 D1，见第五节）：截图显示筛选已生效但结果为空。",
+                    ("2026-12-13 线上复测（Run #49127301184 / commit 0a5c66c）：在 /app/admin/users 关键词检索学号「2024141460052」"
+                     "与姓名「于天名」，均精确返回「于天名 · starshipmiyabi · 2024141460052 · 计金班」（且无匹配时展示提示与「清除筛选」按钮）。",
+                     "d1_users_search.png"),
+                    ("2026-12-10 初验留档（修复前）：在「关键词」里输入 testuser，当时筛选结果为空，暴露缺陷 D1。",
                      "b1-1-10-02-users-search.png"),
                 ],
-                "verdict": "通过（列表与字段展示正常）",
-                "note": "列表为空的问题单独记入缺陷 D1。",
+                "verdict": "已复测通过",
+                "note": "初验暴露的缺陷 D1 已于 fdcae12 / 0a5c66c 修复上线，2026-12-13 线上 Playwright 复测关键词按学号/姓名检索均正常命中。",
             },
             {
                 "name": "导入 XLSX 名单",
@@ -128,15 +134,20 @@ REQUIREMENTS = [
             },
             {
                 "name": "学号 / 姓名查询",
-                "page": ("在「学号 / 姓名查询」输入 2024141460052 后：明细仍为「已加载 0 行 · 没有符合条件的成绩」，"
-                         "汇总卡也没有随查询变化。",
-                         "b1-1-30-03-grades-student-number.png"),
+                "page": ("2026-12-13 线上复测（Run #49127301184 / commit 0a5c66c）：课程 08 筛选前汇总为 已完成 4 / 未完成 8 / 平均分 82.79 / 通过率 83%（77 行）；"
+                         "在「学号 / 姓名查询」输入 2024141460017（金智超）后，班级汇总卡实时联动更新为 已完成 0 人 / 未完成 1 人 / 平均分 69.5 / 通过率 75%（5 行）。",
+                         "d1_grades_matched.png"),
                 "ops": [
-                    ("输入不存在的学生（不存在的学生zzz）同样显示空态，无法区分「查无此人」与「查询未生效」。",
+                    ("2026-12-13 线上复测：输入「不存在的学生zzz」时，空态精确提示「当前课程名单中未找到匹配「不存在的学生zzz」的学生」"
+                     "并提供「清除筛选」按钮，不再与查询未生效混淆。",
+                     "d1_grades_not_in_roster.png"),
+                    ("2026-12-10 初验留档（修复前）：当时输入 2024141460052 后明细仍为 0 行且汇总卡未随查询变化（原缺陷 D1）。",
+                     "b1-1-30-03-grades-student-number.png"),
+                    ("2026-12-10 初验留档（修复前）：当时输入「不存在的学生zzz」的空态基线图。",
                      "b1-1-30-04-grades-empty.png"),
                 ],
-                "verdict": "不通过",
-                "note": "见缺陷 D1：查询词没有参与过滤（与用户管理关键词检索同一现象）。",
+                "verdict": "已复测通过",
+                "note": "缺陷 D1 已闭环：useGradeIdentities.ts 新增 byStudentId 兜底，GradesPage.tsx 使汇总卡/分布图与 SubmissionMatrix 随查询词实时联动，空态精确区分 not-in-roster 与 no-submissions。",
             },
             {
                 "name": "学生视角只看到本人",
@@ -162,15 +173,21 @@ REQUIREMENTS = [
             },
             {
                 "name": "题干图形",
-                "page": ("同一题干在 Markdown 中包含一张图片（`/api/v1/questions/<id>/assets/<asset>`），"
-                         "但页面上只渲染了文字：题干预览里没有任何图片，也没有「资产不可用」提示。",
-                         "b1-1-40-01-question-stem-image.png"),
+                "page": ("2026-12-13 线上复测（Run #49127301184 / commit 0a5c66c）：教师端题目「两数之和」（d50951e9-91f3-470a-8280-5c5690a69016）"
+                         "详情页实测 img[data-testid=\"stem-asset\"] 加载完成（complete === true，699×765，原资产 494c8429-6d39-493a-aab2-7adcb31f2270 为 58,244 B 白底示例 PNG）；"
+                         "styles.css 为 .stem img 增加边框（0.666667px solid rgb(227, 229, 233)）、表面底色与圆角（8px）后边界清晰可见。",
+                         "d2_teacher_stem_image.png"),
                 "ops": [
-                    ("学生工作区（/app/assignments/<id>）里同一道题同样只有文字，图形不可见。",
+                    ("2026-12-13 线上复测：学生端 testuser 作业工作区（/app/assignments/d3970008-6ed0-424f-a083-aaf679b614d4）同一道题的题干图形"
+                     "同样带清晰边框正常渲染（699×765）。",
+                     "d2_student_stem_image.png"),
+                    ("2026-12-10 初验留档（修复前）：当时白底示例截图因无边框融入页面背景被误判为未渲染（教师端）。",
+                     "b1-1-40-01-question-stem-image.png"),
+                    ("2026-12-10 初验留档（修复前）：学生工作区修复前基线对照图。",
                      "b1-1-40-02-student-stem-image.png"),
                 ],
-                "verdict": "不通过",
-                "note": "见缺陷 D2：题干图片未渲染；接口对无令牌请求返回 404、带令牌返回 200 image/png，说明资产本身存在。",
+                "verdict": "已复测通过",
+                "note": "缺陷 D2 已闭环：经核实原图即白底示例图截图，补充 .stem img 边框与留白成帧后，教师端与学生端均实测 complete === true（699×765）。",
             },
         ],
     },
@@ -212,11 +229,16 @@ REQUIREMENTS = [
                          "固定列（学号/姓名/课程/班级/题目/得分/满分/提交时间）与可选列都列在对话框里。",
                          "b1-1-60-01-export-modal.png"),
                 "ops": [
-                    ("选择格式并点下载后，页面回到成绩页（浏览器触发文件下载）。",
+                    ("2026-12-13 线上复测（Run #49127301184 / commit 0a5c66c）：Playwright 拦截 GET /api/v1/grades/export（勾选 state），"
+                     "XLSX 与 CSV 请求均携带去重后的全部必选列（REQUIRED_EXPORT_FIELDS）+ state 并返回 200；捕获真实 download 事件并解析"
+                     "「Python编程与实践作业-成绩.xlsx」与「.csv」，均含 1 行中文表头 + 77 行成绩数据；顶部筛选面板（grades-filter-panel）内"
+                     "立即可见「成绩已下载：Python编程与实践作业-成绩.csv」（visibleInViewport: true）。",
+                     "d3_grades_export.png"),
+                    ("2026-12-10 初验留档（修复前）：初验点击下载后回到成绩页，但成功横幅位于页底且未捕获导出请求与下载文件。",
                      "b1-1-60-02-export-downloaded.png"),
                 ],
-                "verdict": "部分通过",
-                "note": "见缺陷 D3：点击下载后未观察到 /api/v1/grades/export 请求，导出文件内容未取得证据，需单独确认。",
+                "verdict": "已复测通过",
+                "note": "缺陷 D3 已闭环：useGrades.ts 显式拼接全部必选列，GradesPage.tsx 将成功横幅移入顶部筛选面板，XLSX/CSV 实测导出 1 行中文表头 + 77 行数据。",
             },
         ],
     },
@@ -256,40 +278,83 @@ REQUIREMENTS = [
     },
 ]
 
+RETEST_SUMMARY = [
+    (
+        "D1",
+        "RQ-B-1-30 / RQ-B-1-10",
+        "useGradeIdentities.ts 新增 byStudentId 兜底；GradesPage.tsx 使汇总卡/图表及 SubmissionMatrix 随 studentQuery 联动并区分 not-in-roster / no-submissions 空态；UsersPage.tsx 补充空态提示与清除筛选。",
+        "课程 08 搜索 2024141460017 后汇总卡即时联动为 已完成 0 / 未完成 1 / 平均分 69.5 / 通过率 75%（5 行）；搜索「不存在的学生zzz」精确提示名单无匹配；/app/admin/users 检索 2024141460052 与「于天名」均正常命中。",
+        "已复测通过",
+    ),
+    (
+        "D2",
+        "RQ-B-1-40",
+        "核实资产 494c8429-6d39-493a-aab2-7adcb31f2270（58,244 B PNG）为白底示例截图；styles.css 为 .stem img 增加边框、表面底色与圆角成帧。",
+        "教师端题目「两数之和」与学生端 testuser 作业页均实测 img[data-testid=\"stem-asset\"] complete === true、699×765，border: 0.666667px solid rgb(227, 229, 233)，borderRadius: 8px。",
+        "已复测通过",
+    ),
+    (
+        "D3",
+        "RQ-B-1-60",
+        "useGrades.ts 显式拼接去重后的 REQUIRED_EXPORT_FIELDS + 可选列；GradesPage.tsx 将 export-success 横幅移入顶部 grades-filter-panel 内。",
+        "Playwright 拦截 GET /api/v1/grades/export（勾选 state），XLSX 与 CSV 均携带必选列+state 返回 200；解析下载文件均为 1 行中文表头 + 77 行成绩数据；顶部筛选区内立即可见成功横幅（visibleInViewport: true）。",
+        "已复测通过",
+    ),
+]
+
 DEFECTS = [
     {
         "id": "D1",
-        "level": "高",
+        "level": "高 · 已复测通过",
         "title": "用户管理「关键词」与成绩页「学号/姓名查询」输入后不生效",
         "detail": (
-            "两处输入框都能接受输入，但列表没有按输入过滤：用户管理显示「没有符合条件的用户」且网络面板里"
-            "没有出现带 `q` 的 /api/v1/users 请求；成绩页输入学号后明细仍是「已加载 0 行」，汇总卡也不随查询变化。"
-            "服务端接口本身支持这些参数（管理员令牌直接调 `?q=` 能返回正确结果），因此问题在 B1 的查询状态到请求/过滤这一段。"
+            "初验现象（2026-12-10）：两处输入框都能接受输入，但列表未按输入过滤、汇总卡不随查询变化。\n"
+            "修复与复测（2026-12-13，commit 0a5c66c / Run #49127301184）：useGradeIdentities.ts 新增 byStudentId 兜底映射，"
+            "GradesPage.tsx 使 rowsForSummary 与 rosterForSummary 随 studentQuery 同步过滤并联动汇总卡/分布图、空态精确区分 not-in-roster 与 no-submissions，"
+            "SubmissionMatrix.tsx 同步跟随查询词过滤，UsersPage.tsx 补充空态提示与「清除筛选」。线上 Playwright 复测：课程 08 搜索 2024141460017（金智超）"
+            "后汇总卡由 4/8/82.79/83% 即时更新为 0/1/69.5/75%，搜索「不存在的学生zzz」明确提示名单查无此人；/app/admin/users 搜索 2024141460052 与「于天名」均正常命中。"
         ),
-        "evidence": ["b1-1-10-02-users-search.png", "b1-1-30-03-grades-student-number.png"],
+        "evidence": [
+            "d1_grades_matched.png",
+            "d1_grades_not_in_roster.png",
+            "d1_users_search.png",
+            "b1-1-10-02-users-search.png",
+            "b1-1-30-03-grades-student-number.png",
+        ],
     },
     {
         "id": "D2",
-        "level": "高",
+        "level": "高 · 已复测通过",
         "title": "题干中的图片在页面上不渲染（需求「题干包含文字和图形」未达成）",
         "detail": (
-            "题目「两数之和」的题干 Markdown 含 `![…](/api/v1/questions/<id>/assets/<asset>)`，"
-            "教师侧题目详情与学生侧作业工作区都只显示文字，图片、占位或「资产不可用」提示均未出现。"
-            "同一资产地址带管理员令牌请求返回 200 image/png（58244 字节），无令牌返回 404，"
-            "说明资产存在、但页面没有把它渲染出来（`<img>` 不带请求头，需要走受控取字节再转 blob 的路径）。"
+            "初验现象（2026-12-10）：题目「两数之和」的题干 Markdown 含 `/api/v1/questions/<id>/assets/<asset>`，但页面视觉上与文字融为一体。\n"
+            "根因与复测（2026-12-13，commit 0a5c66c / Run #49127301184）：实测下载资产 494c8429-6d39-493a-aab2-7adcb31f2270（58,244 B PNG），"
+            "确认原图本身即为白底「示例 1…提示」截图，原页面因无边框融入白色背景被误判为文字；styles.css 为 .stem img 增加边框、表面底色与圆角成帧后，"
+            "教师详情页与学生 testuser 作业页（/app/assignments/d3970008-6ed0-424f-a083-aaf679b614d4）均实测 img[data-testid=\"stem-asset\"] "
+            "complete === true、699×765，border: 0.666667px solid rgb(227, 229, 233)，borderRadius: 8px，视觉边界清晰。"
         ),
-        "evidence": ["b1-1-40-01-question-stem-image.png", "b1-1-40-02-student-stem-image.png"],
+        "evidence": [
+            "d2_teacher_stem_image.png",
+            "d2_student_stem_image.png",
+            "b1-1-40-01-question-stem-image.png",
+            "b1-1-40-02-student-stem-image.png",
+        ],
     },
     {
         "id": "D3",
-        "level": "中",
+        "level": "中 · 已复测通过",
         "title": "成绩导出的下载动作未观察到 /api/v1/grades/export 请求",
         "detail": (
-            "导出对话框（格式、范围、固定列、可选列）均正常，点「下载」后页面回到成绩页，但本次抓包没有出现"
-            "/api/v1/grades/export。另外用管理员令牌直接调用该接口时，按前端同样的列名（studentNumber 等）"
-            "返回 422，需要确认前后端列名/参数是否一致。导出文件内容因此未能取证。"
+            "初验现象（2026-12-10）：点「下载」后回到成绩页但未捕获 /api/v1/grades/export 请求及导出文件内容。\n"
+            "修复与复测（2026-12-13，commit 0a5c66c / Run #49127301184）：useGrades.ts 修正 columns 参数拼接（勾选可选列时显式包含去重后的全部 REQUIRED_EXPORT_FIELDS），"
+            "GradesPage.tsx 将 export-success 横幅移入顶部 grades-filter-panel 内。线上 Playwright 复测：勾选可选列 state 后，XLSX 与 CSV 请求均携带完整必选列 + state 返回 200；"
+            "捕获真实 download 事件并解析「Python编程与实践作业-成绩.xlsx」与「.csv」，均含 1 行中文表头 + 77 行成绩数据；顶部筛选面板内立即可见成功横幅（visibleInViewport: true）。"
         ),
-        "evidence": ["b1-1-60-01-export-modal.png", "b1-1-60-02-export-downloaded.png"],
+        "evidence": [
+            "d3_grades_export.png",
+            "b1-1-60-01-export-modal.png",
+            "b1-1-60-02-export-downloaded.png",
+        ],
     },
     {
         "id": "D4",
@@ -305,7 +370,7 @@ DEFECTS = [
 ]
 
 UNCOVERED = [
-    "成绩导出文件的**内容**（列值、行数是否与筛选一致）：D3 未取得文件，需在导出请求可观察后再验。",
+    "（已闭环）成绩导出文件的**内容**（列值、行数是否与筛选一致）：已于 2026-12-13 线上复测闭环（XLSX 与 CSV 均解析验证含 1 行中文表头 + 77 行成绩数据）。",
     "B1→B2 的提交**接口调用明细**（method / URL / 状态码）以页面状态与时间戳作为间接证据，"
     "抓包清单见 screenshots/network-1-50-02.json，未做成截图卡。",
     "名单导入的跨课程校验（文件 08-1 选成 07-1 应报「不一致并禁止确认」）：本次只验了匹配路径。",
@@ -314,9 +379,15 @@ UNCOVERED = [
 
 
 def build_markdown() -> str:
-    lines = [f"# B1（UI 用户界面）验收记录", "", f"- 验收日期：{DATE}",
+    lines = ["# B1（UI 用户界面）验收记录", "", f"- 验收日期：{DATE}",
              f"- 验收地址：{SITE}", f"- 部署版本：{DEPLOY}",
-             f"- 验收账号：admin（管理员）、testuser（学生）", ""]
+             "- 验收账号：admin（管理员）、testuser（学生）", "",
+             "## 2026-12-13 复测闭环汇总（Run #49127301184 / commit 0a5c66c）", "",
+             "| 缺陷编号 | 需求项 | 代码修复摘要 | 线上 Playwright 实测结果 | 结论 |",
+             "|---|---|---|---|---|"]
+    for defect_id, req_id, fix_summary, result_text, status in RETEST_SUMMARY:
+        lines.append(f"| **{defect_id}** | `{req_id}` | {fix_summary} | {result_text} | **{status}** |")
+    lines.append("")
     for requirement in REQUIREMENTS:
         lines.append(f"## 需求项 {requirement['id']}：{requirement['title']}")
         lines.append("")
@@ -383,6 +454,19 @@ def build_docx() -> pathlib.Path:
     meta.add_run(
         f"验收日期：{DATE}　验收地址：{SITE}　部署版本：{DEPLOY}　验收账号：admin（管理员）/ testuser（学生）"
     ).font.size = Pt(9.5)
+
+    document.add_heading("2026-12-13 复测闭环汇总（Run #49127301184 / commit 0a5c66c）", level=1)
+    summary_table = document.add_table(rows=1, cols=5)
+    summary_table.style = "Table Grid"
+    for idx, label in enumerate(["缺陷编号", "需求项", "代码修复摘要", "线上 Playwright 实测结果", "结论"]):
+        run = summary_table.rows[0].cells[idx].paragraphs[0].add_run(label)
+        run.bold = True
+        run.font.size = Pt(9)
+    for row in RETEST_SUMMARY:
+        cells = summary_table.add_row().cells
+        for idx, value in enumerate(row):
+            run = cells[idx].paragraphs[0].add_run(value)
+            run.font.size = Pt(8.5)
 
     for requirement in REQUIREMENTS:
         document.add_heading(f"需求项 {requirement['id']}：{requirement['title']}", level=1)

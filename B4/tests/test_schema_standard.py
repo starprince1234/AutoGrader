@@ -16,6 +16,7 @@ import pytest
 from sqlalchemy import Engine, inspect, text
 
 from autograder_b4.db.tables import ALL_TABLES, metadata
+from autograder_b4.ops import table_standards
 from autograder_b4.ops.table_standards import (
     NATURAL_KEYS,
     NON_PLURAL_TABLE_NAMES,
@@ -397,6 +398,99 @@ def test_checker_detects_a_misnamed_index(engine: Engine) -> None:
     finally:
         with engine.begin() as connection:
             connection.execute(text("DROP TABLE b4.probe_indexed"))
+
+
+class _StubCatalogInspector:
+    """Minimal SQLAlchemy Inspector stand-in for non-DB catalog-scope tests."""
+
+    def __init__(self, tables_by_schema: dict[str, dict[str, tuple[str, str]]]) -> None:
+        self._tables_by_schema = tables_by_schema
+
+    def get_table_names(self, schema: str | None = None) -> list[str]:
+        return list(self._tables_by_schema.get(schema or "", {}))
+
+    def get_pk_constraint(self, table: str, schema: str | None = None) -> dict[str, object]:
+        pk_column, _ = self._tables_by_schema[schema or ""][table]
+        return {"name": f"pk_{table}", "constrained_columns": [pk_column]}
+
+    def get_columns(self, table: str, schema: str | None = None) -> list[dict[str, object]]:
+        pk_column, pk_type = self._tables_by_schema[schema or ""][table]
+        return [{"name": pk_column, "type": pk_type}]
+
+    def get_foreign_keys(self, table: str, schema: str | None = None) -> list[dict[str, object]]:
+        return []
+
+    def get_unique_constraints(
+        self, table: str, schema: str | None = None
+    ) -> list[dict[str, object]]:
+        return []
+
+    def get_indexes(self, table: str, schema: str | None = None) -> list[dict[str, object]]:
+        return []
+
+
+def test_catalog_allows_declared_non_plural_table_without_live_db(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    inspector = _StubCatalogInspector({"b4": {"registration_allowlist": ("entry_id", "uuid")}})
+    monkeypatch.setattr(table_standards, "inspect", lambda _engine: inspector)
+    monkeypatch.setattr(table_standards, "_check_constraints", lambda _e, _s, _t: [])
+
+    violations = check_table_standards(object(), "b4")
+    assert violations == []
+
+
+def test_catalog_detects_undeclared_singular_table_without_live_db(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    inspector = _StubCatalogInspector(
+        {
+            "b4": {
+                "registration_allowlist": ("entry_id", "uuid"),
+                "registration_allowlist_backup": ("backup_id", "uuid"),
+            }
+        }
+    )
+    monkeypatch.setattr(table_standards, "inspect", lambda _engine: inspector)
+    monkeypatch.setattr(table_standards, "_check_constraints", lambda _e, _s, _t: [])
+
+    violations = check_table_standards(
+        object(),
+        "b4",
+        primary_keys={
+            "registration_allowlist": "entry_id",
+            "registration_allowlist_backup": "backup_id",
+        },
+    )
+    assert violations == [
+        "registration_allowlist_backup: table name is not plural; "
+        "the standard requires plural snake_case"
+    ]
+
+
+def test_catalog_plural_exception_is_scoped_by_module_without_live_db(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    inspector = _StubCatalogInspector(
+        {
+            "b3": {
+                "event_inbox": ("event_id", "uuid"),
+                "registration_allowlist": ("entry_id", "uuid"),
+            }
+        }
+    )
+    monkeypatch.setattr(table_standards, "inspect", lambda _engine: inspector)
+    monkeypatch.setattr(table_standards, "_check_constraints", lambda _e, _s, _t: [])
+
+    violations = check_table_standards(
+        object(),
+        "b3",
+        primary_keys={"event_inbox": "event_id", "registration_allowlist": "entry_id"},
+    )
+    assert violations == [
+        "registration_allowlist: table name is not plural; "
+        "the standard requires plural snake_case"
+    ]
 
 
 # ------------------------------------------------------- migration DDL (all modules)

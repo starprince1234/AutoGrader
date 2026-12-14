@@ -226,8 +226,9 @@ def check_table_standards(
     for table in tables:
         if table.startswith(TOOL_TABLE_PREFIX):
             continue
-        if not SNAKE_CASE.match(table):
-            violations.append(f"{table}: table name is not lower snake_case")
+        violations.extend(
+            f"{table}: {message}" for message in _table_name_messages(module, table)
+        )
         natural = NATURAL_KEYS.get((module, table))
         expected_pk = declared.get(table)
         primary_key = inspector.get_pk_constraint(table, schema=schema)
@@ -883,23 +884,24 @@ def _validate_primary_key(
     return _check_primary_key_columns(location, table, columns, column_types)
 
 
+def _table_name_messages(module: str, table: str) -> list[str]:
+    """Table-name rules shared by catalog and migration scopes."""
+    if not SNAKE_CASE.match(table):
+        return ["table name is not lower snake_case"]
+    if not table.endswith("s") and (module, table) not in NON_PLURAL_TABLE_NAMES:
+        # Declared names are correct as written (outbox/inbox are not count nouns,
+        # "evidence" is a mass noun); everything else must be plural.
+        return ["table name is not plural; the standard requires plural snake_case"]
+    return []
+
+
 def _check_table_name(location: _Location, table: str) -> list[str]:
     if _is_unknown(table):
         return []
-    violations: list[str] = []
-    if not SNAKE_CASE.match(table):
-        violations.append(
-            location.violation(table, "table name is not lower snake_case")
-        )
-    elif not table.endswith("s") and (location.module, table) not in NON_PLURAL_TABLE_NAMES:
-        # Declared names are correct as written (outbox/inbox are not count nouns,
-        # "evidence" is a mass noun); everything else must be plural.
-        violations.append(
-            location.violation(
-                table, "table name is not plural; the standard requires plural snake_case"
-            )
-        )
-    return violations
+    return [
+        location.violation(table, message)
+        for message in _table_name_messages(location.module, table)
+    ]
 
 
 def _check_table_scope(
