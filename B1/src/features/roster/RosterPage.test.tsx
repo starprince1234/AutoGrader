@@ -141,6 +141,18 @@ function routes(role: "teacher" | "student" = "teacher"): StubbedRoute[] {
               student_id: null,
               student_number: "2024141460193",
               display_name: "未绑定学生",
+              enrollment_status: "added",
+            }),
+            enrollmentPublic({
+              enrollment_id: "00000000-0000-4000-8000-0000000000f3",
+              course_id: UUID_A,
+              section_id: SECTION_ID,
+              class_id: CLASS_ID,
+              class_name: CLASS.class_name,
+              student_id: null,
+              student_number: "2024141460194",
+              display_name: "退选学生",
+              enrollment_status: "dropped",
             }),
           ]),
         ),
@@ -274,6 +286,30 @@ describe("课序 → 班级 → 学生", () => {
         ),
       ).toBe(true);
     });
+    stub.restore();
+  });
+
+  it("班级学生名单在「学号」与「账号状态」之间有「补退选状态」列，并按状态显示正常/补选/退选", async () => {
+    const { stub, user } = await openPage();
+    await user.click(await screen.findByTestId(`course-open-${UUID_A}`));
+    await user.click(await screen.findByTestId(`section-expand-${SECTION_ID}`));
+    await user.click(await screen.findByTestId(`class-expand-${CLASS_ID}`));
+
+    const students = await screen.findByTestId(`class-students-${CLASS_ID}`);
+    const headers = within(students)
+      .getAllByRole("columnheader")
+      .map((header) => header.textContent?.trim());
+    expect(headers).toEqual(["姓名", "学号", "补退选状态", "账号状态", "操作"]);
+
+    expect(screen.getByTestId(`class-student-enrollment-status-${ENROLLMENT_ID}`)).toHaveTextContent(
+      "正常",
+    );
+    expect(
+      screen.getByTestId("class-student-enrollment-status-00000000-0000-4000-8000-0000000000f2"),
+    ).toHaveTextContent("补选");
+    expect(
+      screen.getByTestId("class-student-enrollment-status-00000000-0000-4000-8000-0000000000f3"),
+    ).toHaveTextContent("退选");
     stub.restore();
   });
 });

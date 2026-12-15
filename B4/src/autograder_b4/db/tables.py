@@ -195,6 +195,10 @@ enrollments = Table(
     Column("source", Text, nullable=False),
     Column("roster_import_id", PGUUID(as_uuid=True), nullable=True),
     Column("is_active", Boolean, nullable=False, server_default="true"),
+    #: 补退选状态 (contract 0.46.0): `normal` (default / unchanged), `added` (补选),
+    #: `dropped` (退选). Computed by the roster re-import diff; see
+    #: `autograder_b4.roster_status.compute_enrollment_statuses`.
+    Column("enrollment_status", Text, nullable=False, server_default="normal"),
     Column("created_at", TIMESTAMPTZ, nullable=False, server_default=func.now()),
     Column("updated_at", TIMESTAMPTZ, nullable=False, server_default=func.now()),
 )

@@ -1247,6 +1247,7 @@ function ClassStudents({
           <tr>
             <th>{t("roster.classes.colName")}</th>
             <th>{t("roster.classes.colNumber")}</th>
+            <th>{t("roster.classes.colEnrollmentStatus")}</th>
             <th>{t("roster.classes.colStatus")}</th>
             <th>{t("roster.column.actions")}</th>
           </tr>
@@ -1256,6 +1257,14 @@ function ClassStudents({
             <tr key={row.enrollment_id} data-testid={`class-student-${row.enrollment_id}`}>
               <td>{row.display_name}</td>
               <td className="mono-id">{row.student_number}</td>
+              <td>
+                <span
+                  className={`badge roster-enrollment-badge roster-enrollment-badge--${row.enrollment_status}`}
+                  data-testid={`class-student-enrollment-status-${row.enrollment_id}`}
+                >
+                  {t(`roster.enrollmentStatus.${row.enrollment_status}`)}
+                </span>
+              </td>
               <td>
                 {row.student_id === null ? (
                   <span

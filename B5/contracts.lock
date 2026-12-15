@@ -1,5 +1,5 @@
-contract_version: 0.45.0
+contract_version: 0.46.0
 source: ../MAIN/contracts
 digest_policy: sha256
-digest: cea02a0742a74f4a4471490ac0bfbbd6e40fda2f5764bb997cce22fd4aa04620
+digest: 91c398027225980bf7c81b770252cb066ab8a471a8ecdd0cdd204378fdfd1574
 status: baseline

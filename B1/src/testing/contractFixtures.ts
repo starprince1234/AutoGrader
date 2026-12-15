@@ -302,6 +302,7 @@ export function enrollmentPublic(overrides?: Partial<EnrollmentPublic>): Enrollm
     student_number: "20260001",
     display_name: "张三",
     is_active: true,
+    enrollment_status: "normal",
     updated_at: "2026-09-15T07:00:00.000Z",
     ...overrides,
   } as EnrollmentPublic;

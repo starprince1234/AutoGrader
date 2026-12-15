@@ -1345,6 +1345,13 @@ export interface components {
          *     answer "who has not submitted yet" without dumping the admin-only user list.
          *     `student_id` is the platform user id and is **nullable**: a roster row that was
          *     never matched to a user account has none (the column is nullable in `b4`).
+         *
+         *     `enrollment_status` is 补退选状态 (v0.46.0): the default `normal` for a first import
+         *     or an unchanged row; when a class that already has a roster is imported again, a
+         *     student who is new relative to the existing roster (or who returns after having
+         *     been marked `dropped`) is `added` (补选), and an existing student missing from the
+         *     new file is `dropped` (退选). A dropped row stays in the roster so the teacher can
+         *     still see it; it is never silently deleted.
          */
         EnrollmentPublic: {
             enrollment_id: components["schemas"]["Uuid"];
@@ -1356,6 +1363,11 @@ export interface components {
             student_number: string;
             display_name: string;
             is_active: boolean;
+            /**
+             * @description 补退选状态：normal=正常（默认/未变动），added=补选，dropped=退选
+             * @enum {string}
+             */
+            enrollment_status: "normal" | "added" | "dropped";
             updated_at?: components["schemas"]["Timestamp"];
         };
         /**

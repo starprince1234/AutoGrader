@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AutoGrader B4 Platform API
-  version: 0.45.0
+  version: 0.46.0
   description: |
     Identity, courses, sections, enrollments, roster import, audit and the runtime
     module registry. Owned by B4 (RQ-B-4-10/20/30/40/50/99).
@@ -1934,7 +1934,14 @@ components:
         answer "who has not submitted yet" without dumping the admin-only user list.
         `student_id` is the platform user id and is **nullable**: a roster row that was
         never matched to a user account has none (the column is nullable in `b4`).
-      required: [enrollment_id, course_id, section_id, class_id, student_number, display_name, is_active]
+
+        `enrollment_status` is 补退选状态 (v0.46.0): the default `normal` for a first import
+        or an unchanged row; when a class that already has a roster is imported again, a
+        student who is new relative to the existing roster (or who returns after having
+        been marked `dropped`) is `added` (补选), and an existing student missing from the
+        new file is `dropped` (退选). A dropped row stays in the roster so the teacher can
+        still see it; it is never silently deleted.
+      required: [enrollment_id, course_id, section_id, class_id, student_number, display_name, is_active, enrollment_status]
       properties:
         enrollment_id: {$ref: './common.yaml#/components/schemas/Uuid'}
         course_id: {$ref: './common.yaml#/components/schemas/Uuid'}
@@ -1945,6 +1952,10 @@ components:
         student_number: {type: string, minLength: 1, maxLength: 64}
         display_name: {type: string, minLength: 1, maxLength: 200}
         is_active: {type: boolean}
+        enrollment_status:
+          type: string
+          enum: [normal, added, dropped]
+          description: 补退选状态：normal=正常（默认/未变动），added=补选，dropped=退选
         updated_at: {$ref: './common.yaml#/components/schemas/Timestamp'}
       additionalProperties: false
 

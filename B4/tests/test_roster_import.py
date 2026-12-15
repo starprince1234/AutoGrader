@@ -928,3 +928,95 @@ def test_pdf_roster_upload_and_confirm_writes_enrollments(
         ("20230001", "Alice"),
         ("20230002", "Bob"),
     }
+
+
+# ------------------------------------------------------------------- 补退选状态 (0.46.0)
+
+
+def _import_csv(client, headers, course, numbers: list[str]) -> dict:
+    """Upload + confirm one CSV roster with the given student numbers (names derived)."""
+    rows = [(number, f"学生{number[-4:]}") for number in numbers]
+    content = _csv_bytes(
+        rows,
+        header=("student_number", "display_name", "course_code", "section_code"),
+        encoding="utf-8",
+    )
+    created = _upload(client, headers, None, content, "roster.csv", course)
+    assert created.status_code == 202, created.text
+    body = created.json()
+    assert body["status"] == "previewed", body
+    confirmed = _confirm(client, headers, body["roster_import_id"])
+    assert confirmed.status_code == 202, confirmed.text
+    assert confirmed.json()["status"] == "committed", confirmed.text
+    return confirmed.json()
+
+
+def _statuses_by_number(engine, course) -> dict[str, str]:
+    with engine.connect() as connection:
+        rows = connection.execute(
+            select(enrollments.c.student_number, enrollments.c.enrollment_status).where(
+                enrollments.c.course_id == course["course_id"],
+                enrollments.c.is_active.is_(True),
+            )
+        ).fetchall()
+    return {row.student_number: row.enrollment_status for row in rows}
+
+
+def test_first_import_defaults_every_student_to_normal_status(client, course, sign_in_as, engine):
+    """契约 0.46.0：首次导入（班级此前没有名单）默认「正常」，不标记补选/退选。"""
+    headers = sign_in_as("teacher").headers
+    _import_csv(client, headers, course, ["20230001", "20230002"])
+    assert _statuses_by_number(engine, course) == {
+        "20230001": "normal",
+        "20230002": "normal",
+    }
+
+    listed = client.get(
+        f"/api/v1/classes/{course['class_id']}/enrollments", headers=headers
+    )
+    assert listed.status_code == 200, listed.text
+    items = listed.json()["items"]
+    assert {item["student_number"]: item["enrollment_status"] for item in items} == {
+        "20230001": "normal",
+        "20230002": "normal",
+    }
+
+
+def test_reimport_marks_added_and_dropped_students(client, course, sign_in_as, engine):
+    """二次导入：新多出的学生标「补选」，原名单里缺少的学生标「退选」，其余保持「正常」。"""
+    headers = sign_in_as("teacher").headers
+    _import_csv(client, headers, course, ["20230001", "20230002"])
+    _import_csv(client, headers, course, ["20230002", "20230003"])
+
+    assert _statuses_by_number(engine, course) == {
+        "20230001": "dropped",
+        "20230002": "normal",
+        "20230003": "added",
+    }
+
+    listed = client.get(
+        f"/api/v1/classes/{course['class_id']}/enrollments", headers=headers
+    )
+    assert listed.status_code == 200, listed.text
+    items = listed.json()["items"]
+    assert {item["student_number"]: item["enrollment_status"] for item in items} == {
+        "20230001": "dropped",
+        "20230002": "normal",
+        "20230003": "added",
+    }
+
+
+def test_a_dropped_student_who_returns_in_a_later_import_is_marked_added(
+    client, course, sign_in_as, engine
+):
+    """此前被标记「退选」的学生再次出现在名单里时，标记为「补选」。"""
+    headers = sign_in_as("teacher").headers
+    _import_csv(client, headers, course, ["20230001", "20230002"])
+    _import_csv(client, headers, course, ["20230002"])
+    assert _statuses_by_number(engine, course)["20230001"] == "dropped"
+
+    _import_csv(client, headers, course, ["20230001", "20230002"])
+    assert _statuses_by_number(engine, course) == {
+        "20230001": "added",
+        "20230002": "normal",
+    }

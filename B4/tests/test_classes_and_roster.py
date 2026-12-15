@@ -49,6 +49,7 @@ ENROLLMENT_KEYS = {
     "student_number",
     "display_name",
     "is_active",
+    "enrollment_status",
     "updated_at",
 }
 
