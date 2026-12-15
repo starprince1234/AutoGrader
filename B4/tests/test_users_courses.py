@@ -854,6 +854,7 @@ def test_enrollment_listing_exposes_the_platform_student_id(
         "student_number",
         "display_name",
         "is_active",
+        "enrollment_status",
         "updated_at",
     }
 
