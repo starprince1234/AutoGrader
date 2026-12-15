@@ -963,7 +963,7 @@ def _statuses_by_number(engine, course) -> dict[str, str]:
 
 
 def test_first_import_defaults_every_student_to_normal_status(client, course, sign_in_as, engine):
-    """契约 0.46.0：首次导入（班级此前没有名单）默认「正常」，不标记补选/退选。"""
+    """契约 0.46.0: 首次导入 (班级此前没有名单) 默认「正常」, 不标记补选/退选."""
     headers = sign_in_as("teacher").headers
     _import_csv(client, headers, course, ["20230001", "20230002"])
     assert _statuses_by_number(engine, course) == {
@@ -983,7 +983,7 @@ def test_first_import_defaults_every_student_to_normal_status(client, course, si
 
 
 def test_reimport_marks_added_and_dropped_students(client, course, sign_in_as, engine):
-    """二次导入：新多出的学生标「补选」，原名单里缺少的学生标「退选」，其余保持「正常」。"""
+    """二次导入: 新多出的学生标「补选」, 原名单里缺少的学生标「退选」, 其余保持「正常」."""
     headers = sign_in_as("teacher").headers
     _import_csv(client, headers, course, ["20230001", "20230002"])
     _import_csv(client, headers, course, ["20230002", "20230003"])
@@ -1009,7 +1009,7 @@ def test_reimport_marks_added_and_dropped_students(client, course, sign_in_as, e
 def test_a_dropped_student_who_returns_in_a_later_import_is_marked_added(
     client, course, sign_in_as, engine
 ):
-    """此前被标记「退选」的学生再次出现在名单里时，标记为「补选」。"""
+    """此前被标记「退选」的学生再次出现在名单里时, 标记为「补选」."""
     headers = sign_in_as("teacher").headers
     _import_csv(client, headers, course, ["20230001", "20230002"])
     _import_csv(client, headers, course, ["20230002"])

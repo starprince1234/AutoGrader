@@ -200,7 +200,7 @@ def _enrollment_document(row) -> dict[str, object]:
         "student_number": row.student_number,
         "display_name": row.display_name,
         "is_active": bool(row.is_active),
-        # 补退选状态（契约 0.46.0）：normal=正常（默认），added=补选，dropped=退选
+        # 补退选状态 (契约 0.46.0): normal=正常 (默认), added=补选, dropped=退选
         "enrollment_status": row.enrollment_status,
         "updated_at": _rfc3339(row.updated_at),
     }

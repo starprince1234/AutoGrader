@@ -732,14 +732,14 @@ def _upsert_enrollments(
     and it is what makes a concurrent confirmation fail loudly instead of creating a second
     active section. Re-importing the same class updates the existing row in place.
 
-    补退选状态（契约 0.46.0）：本方法同时计算并写入 ``enrollment_status``——先把该班级
-    当前在册学生读出来，与本次导入接受的学生比对：首次导入全部 ``normal``；新出现的
-    学生 ``added``（补选）；此前被标为 ``dropped`` 又回来的学生 ``added``；本次名单里
-    缺少的在册学生 ``dropped``（退选，行保留不删）。
+    补退选状态 (契约 0.46.0): 本方法同时计算并写入 ``enrollment_status`` —— 先把该班级
+    当前在册学生读出来, 与本次导入接受的学生比对: 首次导入全部 ``normal``; 新出现的
+    学生 ``added`` (补选); 此前被标为 ``dropped`` 又回来的学生 ``added``; 本次名单里
+    缺少的在册学生 ``dropped`` (退选, 行保留不删).
     """
     numbers = [item.values[FIELD_STUDENT_NUMBER] for item in accepted]
     linked = bound_accounts(connection, student_numbers=numbers)
-    # 补退选状态（契约 0.46.0）：先把该班级在册名单读出来，与本次导入比对。
+    # 补退选状态 (契约 0.46.0): 先把该班级在册名单读出来, 与本次导入比对.
     existing_rows = connection.execute(
         select(enrollments.c.student_number, enrollments.c.enrollment_status).where(
             and_(
@@ -803,7 +803,7 @@ def _upsert_enrollments(
                 "同一课程中该学生已于并发导入中被写入另一个课序/班级; "
                 "本次导入已回滚, 不会静默改写既有归属."
             )
-    # 本次名单里缺少的在册学生：标记「退选」，行保留（不删除、不改 is_active）。
+    # 本次名单里缺少的在册学生: 标记「退选」, 行保留 (不删除、不改 is_active).
     dropped = [number for number, status in statuses.items() if status == ENROLLMENT_STATUS_DROPPED]
     if dropped:
         connection.execute(
