@@ -61,9 +61,7 @@ class B5Module:
             return HealthReport(
                 "B5", False, f"contract tree unreadable ({type(error).__name__})"
             )
-        return HealthReport(
-            "B5", True, f"{len(declared)} contract paths under {settings.contracts_dir}"
-        )
+        return HealthReport("B5", True, f"{len(declared)} contract paths loaded")
 
     def configure_app(self, app, context) -> None:
         """Install B5's Problem Details handler on the host application."""

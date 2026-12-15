@@ -63,5 +63,5 @@
 | `WP-B4-C1` | B4 | `已完成` | JetStream stream/consumer/DLQ/重放 + outbox（停机演练 4/4 PASS） |
 | `WP-B4-C2` | B4 | `已完成` | 结构化日志 + 脱敏（含端到端"密码/令牌不进日志"断言） |
 
-> 全部工作包状态与证据见 `../phases/active/phase-01-platform-implementation.md`；残余项（JetStream 配额
-> 实测、初始管理员引导、三处契约缺口）见 `../requirements/traceability.md`。
+> 全部工作包状态与证据见 `../phases/active/phase-01-platform-implementation.md` 与 `../phases/active/phase-03-ops-lint-and-ledger.md`；
+> `ops/bootstrap_admin.py` 与 JetStream 配额实测计量（`ops.messaging metrics`）均已落地，当前残余观测项与契约侧缺口见 `../requirements/traceability.md`。

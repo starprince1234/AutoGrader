@@ -146,7 +146,7 @@ async function waitFor(client, selector, timeoutMs = 15000) {
 }
 
 async function screenshot(client, file, fullPage) {
-  let params = { format: "png", captureBeyondViewport: true };
+  let params = { format: "png", captureBeyondViewport: !!fullPage };
   if (fullPage) {
     const metrics = await client.send("Page.getLayoutMetrics");
     const size = metrics.result.cssContentSize;
@@ -277,7 +277,10 @@ async function runScenario(client, scenario) {
             el.dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(step.press)}, bubbles: true }));
             return "OK"; })()`,
         );
-      } else if (step.eval) await evaluate(client, step.eval);
+      } else if (step.eval) {
+        const value = await evaluate(client, step.eval);
+        if (step.log) console.log('EVAL', scenario.id, String(value).slice(0, 1200));
+      }
       else if (step.sleep) await sleep(step.sleep);
     } catch (error) {
       results.errors.push(`${JSON.stringify(step).slice(0, 90)} -> ${error.message}`);
@@ -321,6 +324,13 @@ async function main() {
       await client.send("Page.enable");
       await client.send("Runtime.enable");
       await client.send("DOM.enable");
+      const downloadDir = spec.downloadDir || path.join(process.env.TEMP, "b1-accept-downloads");
+      fs.mkdirSync(downloadDir, { recursive: true });
+      await client.send("Browser.setDownloadBehavior", {
+        behavior: "allow",
+        downloadPath: downloadDir,
+        eventsEnabled: true,
+      });
       await client.send("Network.enable");
       await client.send("Emulation.setDeviceMetricsOverride", {
         width: 1440,
