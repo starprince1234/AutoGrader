@@ -19,6 +19,7 @@ from autograder_b4.roster.parsers import (
     MEDIA_TYPE_XLSX,
     UnsupportedDocument,
     _extract_document_metadata,
+    _parse_pdf_card_grid_lines,
     _parse_pdf_lines,
     detect_media_type,
     parse_roster,
@@ -358,6 +359,78 @@ def test_multipage_chinese_pdf_layout_and_trailing_fragments(monkeypatch):
         ("2024141411189", "周刚妍"),
         ("2025141437849", "卢春俊"),
     ]
+
+
+def test_pdf_urp_card_grid_text_layer_pairs_cards_across_pages(monkeypatch):
+    pages_text = [
+        "\n".join(
+            [
+                "12/16/26, 6:03 PM     URP综合教务系统-选课学\u2f63名单",
+                "选课学\u2f63名单",
+                "课程\uff1a   现代软件\u2f2f程\uff08双语\uff09\uff08304064030_04\uff09"
+                "     上课教师\uff1a    测试教师",
+                "\u2fa6小明       \u2ee2小红",
+                "2026000000001   2026000000002",
+                "zhjwjs.scu.edu.cn/index    1/2",
+            ]
+        ),
+        "\n".join(
+            [
+                "12/16/26, 6:03 PM     URP综合教务系统-选课学\u2f63名单",
+                "\u2ee9小刚",
+                "2026000000003",
+                "zhjwjs.scu.edu.cn/index    2/2",
+            ]
+        ),
+    ]
+
+    class _FakePage:
+        def __init__(self, text: str) -> None:
+            self._text = text
+
+        def __contains__(self, key: object) -> bool:
+            return key == "/Contents"
+
+        def extract_text(self, extraction_mode: str | None = None) -> str:
+            return self._text
+
+    class _FakeReader:
+        def __init__(self) -> None:
+            self.is_encrypted = False
+            self.pages = [_FakePage(text) for text in pages_text]
+
+    monkeypatch.setattr("autograder_b4.roster.parsers.PdfReader", lambda _bio: _FakeReader())
+
+    table = parse_roster(b"%PDF-1.4\n", MEDIA_TYPE_PDF)
+    assert table.columns == ("学号", "姓名")
+    assert table.header_row_number is None
+    assert table.metadata is not None
+    assert table.metadata.course_code == "304064030"
+    assert table.metadata.section_code == "04"
+    assert table.metadata.instructor == "测试教师"
+    assert [(r.cells["姓名"], r.cells["学号"]) for r in table.rows] == [
+        ("金小明", "2026000000001"),
+        ("马小红", "2026000000002"),
+        ("黄小刚", "2026000000003"),
+    ]
+
+    proposal = propose_mapping(table)
+    assert proposal.is_complete
+    assert proposal.mapping == {"student_number": "学号", "display_name": "姓名"}
+    validated = validate_rows(
+        table, proposal.mapping, course_code="304064030", section_code="04"
+    )
+    assert all(item.accepted for item in validated)
+    assert "card-grid" in table.notes[0]
+
+
+def test_pdf_card_grid_rule_defers_to_a_real_table_header():
+    lines = [
+        "2026-2027学年秋选课学生名单",
+        "序号 学号 姓名",
+        "1 2026000000001 张三",
+    ]
+    assert _parse_pdf_card_grid_lines(lines) is None
 
 
 def test_parse_allowlist_file_formats_and_class_name():

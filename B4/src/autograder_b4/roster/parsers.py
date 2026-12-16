@@ -18,6 +18,7 @@ import datetime as dt
 import io
 import math
 import re
+import unicodedata
 import zipfile
 from collections.abc import Iterable
 from dataclasses import replace
@@ -75,6 +76,49 @@ _PDF_METADATA_LINE_RE = re.compile(
     r"^(?:(?:课程信息|课程|上课时间|上课地点|任课教师|上课教师)[\uff1a:]|\d{4}-\d{4}学年[^\n]*名单)"
 )
 _PDF_STUDENT_NUMBER_HINT_RE = re.compile(r"\d{8,}")
+#: URP's printed "选课学生名单" uses a card grid (photo over name over student number),
+#: not a header row. The title is the stable marker for that layout.
+_PDF_CARD_TITLE = "选课学生名单"
+_PDF_CARD_NAME_RE = re.compile(
+    r"^[\u2e80-\u2fdf\u3400-\u4dbf\u4e00-\u9fff\U00020000-\U0002ebef·•]{2,10}$"
+)
+_PDF_CARD_STUDENT_NUMBER_RE = re.compile(r"^\d{8,18}$")
+#: Some print-to-PDF fonts emit CJK Radicals Supplement code points for whole name
+#: characters (for example U+2EE2 instead of 马). NFKC folds Kangxi radicals; these
+#: supplemental forms need the matching unified ideograph so names stay matchable.
+_CJK_RADICAL_EQUIVALENTS = str.maketrans(
+    {
+        "\u2e9c": "日",  # CJK RADICAL SUN
+        "\u2e9d": "月",  # CJK RADICAL MOON
+        "\u2e9f": "母",  # CJK RADICAL MOTHER
+        "\u2ea0": "民",  # CJK RADICAL CIVILIAN
+        "\u2ea9": "王",  # CJK RADICAL JADE
+        "\u2ec1": "虎",  # CJK RADICAL TIGER
+        "\u2ec4": "西",  # CJK RADICAL WEST TWO
+        "\u2ec5": "见",  # C-SIMPLIFIED SEE
+        "\u2ec9": "贝",  # C-SIMPLIFIED SHELL
+        "\u2ecb": "车",  # C-SIMPLIFIED CART
+        "\u2ed3": "长",  # C-SIMPLIFIED LONG
+        "\u2ed4": "门",  # C-SIMPLIFIED GATE
+        "\u2ed7": "雨",  # CJK RADICAL RAIN
+        "\u2ed8": "青",  # CJK RADICAL BLUE
+        "\u2ed9": "韦",  # C-SIMPLIFIED TANNED LEATHER
+        "\u2eda": "页",  # C-SIMPLIFIED LEAF
+        "\u2edb": "风",  # C-SIMPLIFIED WIND
+        "\u2edc": "飞",  # C-SIMPLIFIED FLY
+        "\u2ee2": "马",  # C-SIMPLIFIED HORSE
+        "\u2ee3": "骨",  # CJK RADICAL BONE
+        "\u2ee4": "鬼",  # CJK RADICAL GHOST
+        "\u2ee5": "鱼",  # C-SIMPLIFIED FISH
+        "\u2ee6": "鸟",  # C-SIMPLIFIED BIRD
+        "\u2ee8": "麦",  # SIMPLIFIED WHEAT
+        "\u2ee9": "黄",  # SIMPLIFIED YELLOW
+        "\u2eec": "齐",  # C-SIMPLIFIED EVEN
+        "\u2eee": "齿",  # C-SIMPLIFIED TOOTH
+        "\u2ef0": "龙",  # C-SIMPLIFIED DRAGON
+        "\u2ef3": "龟",  # C-SIMPLIFIED TURTLE
+    }
+)
 
 
 class UnsupportedDocument(ValueError):
@@ -475,7 +519,96 @@ def parse_pdf(content: bytes) -> RosterTable:
             extract_metadata=_extract_document_metadata,
         )
 
+    card_table = _parse_pdf_card_grid_lines(lines)
+    if card_table is not None:
+        return card_table
     return _parse_pdf_lines(lines)
+
+
+def _normalize_pdf_ideographs(text: str) -> str:
+    """Fold radical code points that print-to-PDF fonts use for Chinese glyphs.
+
+    Only the ideograph code points are folded; full-width punctuation in course metadata
+    is kept as printed.
+    """
+    chars: list[str] = []
+    for char in text:
+        code = ord(char)
+        if (
+            0x2E80 <= code <= 0x2FDF
+            or 0xF900 <= code <= 0xFAFF
+            or 0x2F800 <= code <= 0x2FA1F
+        ):
+            char = unicodedata.normalize("NFKC", char)
+        chars.append(char)
+    return "".join(chars).translate(_CJK_RADICAL_EQUIVALENTS)
+
+
+def _parse_pdf_card_grid_lines(lines: list[str]) -> RosterTable | None:
+    """Read URP's printed "选课学生名单" card grid (photo, name, student number).
+
+    That export has no table header: each visual row is one text line of names followed
+    by a line with the same number of student numbers. The generic header-driven parser
+    would otherwise treat the browser print header as the header row.
+    """
+    normalized = [_normalize_pdf_ideographs(line).strip() for line in lines]
+    normalized = [line for line in normalized if line]
+    if not any(_PDF_CARD_TITLE in line for line in normalized):
+        return None
+    # A real table header always wins, so generic tabular PDFs with the same title keep
+    # using the header-driven parser.
+    for line in normalized:
+        cells = [clean_cell(cell) for cell in _PDF_COL_SPLIT_RE.split(line)]
+        if len(cells) == 1:
+            cells = [clean_cell(cell) for cell in line.split()]
+        if is_header_candidate(cells):
+            return None
+
+    pairs: list[tuple[str, str]] = []
+    pending_names: list[str] | None = None
+    metadata_rows: list[list[str]] = []
+
+    for line in normalized:
+        if _PDF_METADATA_LINE_RE.match(line):
+            metadata_rows.append([line])
+            continue
+        if _PDF_CARD_TITLE in line or "URP综合教务系统" in line:
+            continue
+        tokens = [clean_cell(token) for token in line.split()]
+        if not tokens:
+            continue
+        if all(_PDF_CARD_NAME_RE.match(token) for token in tokens):
+            if pending_names is not None:
+                return None
+            pending_names = tokens
+            continue
+        if all(_PDF_CARD_STUDENT_NUMBER_RE.match(token) for token in tokens):
+            if pending_names is None or len(pending_names) != len(tokens):
+                return None
+            pairs.extend(zip(pending_names, tokens, strict=True))
+            pending_names = None
+            continue
+        # Any other line that looks like roster data means the card layout did not pair
+        # cleanly; fall back rather than silently dropping a student.
+        if any(
+            _PDF_CARD_NAME_RE.match(token) or _PDF_CARD_STUDENT_NUMBER_RE.match(token)
+            for token in tokens
+        ):
+            return None
+
+    if pending_names is not None or not pairs:
+        return None
+    rows = tuple(
+        ParsedRow(row_number=number, cells={"学号": student_number, "姓名": name})
+        for number, (name, student_number) in enumerate(pairs, start=1)
+    )
+    return RosterTable(
+        columns=("学号", "姓名"),
+        rows=rows,
+        notes=("extracted from the PDF text layer (URP card-grid layout)",),
+        header_row_number=None,
+        metadata=_extract_document_metadata(metadata_rows),
+    )
 
 
 def _parse_pdf_lines(lines: list[str]) -> RosterTable:
