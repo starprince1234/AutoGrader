@@ -106,5 +106,34 @@ case "${1:-}" in
             | tar -x -C "$stage" --no-same-owner
         bash "$stage/MAIN/deploy/deploy-release.sh" "$sha" "$stage"
         ;;
-    *) fail "usage: autograder-deployctl {preflight|status|deploy}" ;;
+    deploy-archive)
+        [[ "$#" == 5 && "$2" =~ ^[a-f0-9]{40}$ && "$3" =~ ^[1-9][0-9]*-[1-9][0-9]*$ \
+            && "$4" =~ ^/tmp/autograder-release-[1-9][0-9]*-[1-9][0-9]*/[A-Za-z0-9._-]+\.tar\.gz$ \
+            && "$5" =~ ^[a-f0-9]{64}$ ]] || \
+            fail "usage: autograder-deployctl deploy-archive <SHA> <run-id>-<attempt> <archive> <sha256>"
+        [[ "$(id -u)" == 0 ]] || fail "run as root"
+        sha="$2"
+        release_id="$sha-$3"
+        archive="$4"
+        expected_sha256="$5"
+        archive_dir="$(dirname "$archive")"
+        [[ -d "$archive_dir" && ! -L "$archive_dir" && -f "$archive" && ! -L "$archive" ]] || \
+            fail "invalid release archive path"
+        actual_sha256="$(sha256sum "$archive" | awk '{ print $1 }')"
+        [[ "$actual_sha256" == "$expected_sha256" ]] || \
+            fail "release archive sha256 mismatch (expected $expected_sha256, got $actual_sha256)"
+        exec 9>/run/lock/autograder-deploy.lock
+        flock -x 9
+        /usr/local/lib/autograder/production-preflight.sh
+        [[ ! -L "$root" ]] || fail "source directories must not be symlinks"
+        stage="$root/staging/$release_id"
+        [[ ! -e "$stage" && ! -e "$root/releases/$release_id" ]] || fail "release ID already exists"
+        install -d -m 0755 "$root/staging"
+        install -d -m 0750 "$stage"
+        tar -xzf "$archive" -C "$stage" --no-same-owner
+        rm -f -- "$archive"
+        rmdir -- "$archive_dir" 2>/dev/null || true
+        bash "$stage/MAIN/deploy/deploy-release.sh" "$sha" "$stage"
+        ;;
+    *) fail "usage: autograder-deployctl {preflight|status|deploy|deploy-archive}" ;;
 esac

@@ -1378,7 +1378,7 @@ jobs:
             | python3 -c 'import json,sys; print("matching_entries=" + str(sum(1 for line in sys.stdin if json.loads(line))))'
           REMOTE
 
-      - name: Deploy this revision with server-side fetch and build
+      - name: Deploy this revision via verified release archive
         if: github.event_name == 'push' || inputs.operation == 'deploy'
         env:
           DEPLOY_SSH_HOST: ${{ steps.doppler.outputs.DEPLOY_SSH_HOST }}
@@ -1389,8 +1389,61 @@ jobs:
           DEPLOY_RELEASE_ID: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           set -euo pipefail
+          current_main="$(git ls-remote origin refs/heads/main | awk 'NR == 1 { print $1 }')"
+          [[ "$current_main" =~ ^[a-f0-9]{40}$ ]] || {
+            echo "::error::Could not resolve origin refs/heads/main."
+            exit 1
+          }
+          if [[ "$current_main" != "$GITHUB_SHA" ]]; then
+            echo "skipping stale SHA ${GITHUB_SHA}; main is now ${current_main}"
+            exit 0
+          fi
+
+          local_dir="$RUNNER_TEMP/autograder-release-${DEPLOY_RELEASE_ID}"
+          local_archive="$local_dir/release.tar.gz"
+          remote_dir="/tmp/autograder-release-${DEPLOY_RELEASE_ID}"
+          remote_archive="$remote_dir/release.tar.gz"
+          mkdir -p "$local_dir"
+          cleanup_local() {
+            rm -f -- "$local_archive"
+            rmdir -- "$local_dir" 2>/dev/null || true
+          }
+          trap cleanup_local EXIT
+
+          paths=()
+          while IFS= read -r path; do
+            path="${path%$'\r'}"
+            [[ -z "$path" || "$path" == \#* ]] && continue
+            [[ "$path" =~ ^(B2|B3|B4|B5|MAIN)(/[A-Za-z0-9._-]+)*$ && "$path" != *..* ]] || {
+              echo "::error::Invalid release manifest path: $path"
+              exit 1
+            }
+            paths+=("$path")
+          done < MAIN/deploy/release-manifest.txt
+          [[ "${#paths[@]}" -gt 0 ]] || {
+            echo "::error::Empty release manifest."
+            exit 1
+          }
+
+          git archive --format=tar.gz "$GITHUB_SHA" "${paths[@]}" > "$local_archive"
+          archive_sha256="$(sha256sum "$local_archive" | awk '{ print $1 }')"
+          printf 'release archive: %s bytes, sha256=%s\n' \
+            "$(stat -c %s "$local_archive")" "$archive_sha256"
+
           bash .github/scripts/deploy-ssh.sh ssh "$DEPLOY_SSH_USER@$DEPLOY_SSH_HOST" \
-            /usr/local/sbin/autograder-deployctl deploy "$GITHUB_SHA" "$DEPLOY_RELEASE_ID"
+            install -d -o root -g root -m 0700 "$remote_dir"
+          if ! bash .github/scripts/deploy-ssh.sh scp "$local_archive" \
+            "$DEPLOY_SSH_USER@$DEPLOY_SSH_HOST:$remote_archive" \
+            || ! bash .github/scripts/deploy-ssh.sh ssh "$DEPLOY_SSH_USER@$DEPLOY_SSH_HOST" \
+              /usr/local/sbin/autograder-deployctl deploy-archive \
+              "$GITHUB_SHA" "$DEPLOY_RELEASE_ID" "$remote_archive" "$archive_sha256"; then
+            bash .github/scripts/deploy-ssh.sh ssh "$DEPLOY_SSH_USER@$DEPLOY_SSH_HOST" \
+              bash -s -- "$remote_dir" "$remote_archive" <<'REMOTE' || true
+          rm -f -- "$2"
+          rmdir -- "$1" 2>/dev/null || true
+          REMOTE
+            exit 1
+          fi
 
       - name: Report sandbox verification scope
         if: always() && (github.event_name == 'push' || inputs.operation == 'diagnose')
