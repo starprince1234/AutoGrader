@@ -28,7 +28,7 @@ report_github_egress() {
     printf '[autograder-deployctl]   proxy=%s listener=%s\n' "$proxy" \
         "$(ss -H -ltn 'sport = :7893' 2>/dev/null | head -n 1 || printf none)" >&2
     printf '[autograder-deployctl]   proxy_unit=%s\n' \
-        "$(systemctl is-active mihomo 2>/dev/null || printf unknown)" >&2
+        "$(systemctl is-active mihomo-autograder.service 2>/dev/null || printf unknown)" >&2
     printf '[autograder-deployctl]   https_via_proxy=%s\n' \
         "$(timeout 20 curl --silent --output /dev/null --write-out '%{http_code}' \
             --proxy "$proxy" https://github.com/ 2>/dev/null || printf failed)" >&2
@@ -55,8 +55,14 @@ case "${1:-}" in
         exec 9>/run/lock/autograder-deploy.lock
         flock -x 9
         /usr/local/lib/autograder/production-preflight.sh
-        export HTTP_PROXY=http://127.0.0.1:7893 HTTPS_PROXY=http://127.0.0.1:7893
-        export http_proxy="$HTTP_PROXY" https_proxy="$HTTPS_PROXY"
+        if timeout 10 curl --silent --output /dev/null --fail \
+            --proxy http://127.0.0.1:7893 https://github.com/ 2>/dev/null; then
+            export HTTP_PROXY=http://127.0.0.1:7893 HTTPS_PROXY=http://127.0.0.1:7893
+            export http_proxy="$HTTP_PROXY" https_proxy="$HTTPS_PROXY"
+        else
+            printf '[autograder-deployctl] local proxy 127.0.0.1:7893 unavailable for github.com; using direct egress\n' >&2
+            unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy
+        fi
         export GIT_TERMINAL_PROMPT=0
         cache="$root/git-cache"
         [[ ! -L "$root" && ! -L "$cache" ]] || fail "source directories must not be symlinks"
@@ -70,7 +76,7 @@ case "${1:-}" in
         fi
         current_main_refs="$(retry_git timeout 30 git --git-dir="$cache" ls-remote origin refs/heads/main)" || {
             report_github_egress
-            fail "could not reach github.com to resolve main (proxy 127.0.0.1:7893)"
+            fail "could not reach github.com to resolve main (egress=${HTTPS_PROXY:-direct})"
         }
         current_main="$(printf '%s\n' "$current_main_refs" | awk 'NR == 1 { print $1 }')"
         [[ "$current_main" =~ ^[a-f0-9]{40}$ ]] || fail "could not resolve the production main SHA"
@@ -80,7 +86,7 @@ case "${1:-}" in
         fi
         retry_git timeout 120 git --git-dir="$cache" fetch --quiet --filter=blob:none --no-tags --depth=1 origin refs/heads/main || {
             report_github_egress
-            fail "could not fetch $sha from github.com (proxy 127.0.0.1:7893)"
+            fail "could not fetch $sha from github.com (egress=${HTTPS_PROXY:-direct})"
         }
         [[ "$(git --git-dir="$cache" rev-parse FETCH_HEAD)" == "$sha" ]] || fail "fetched SHA mismatch"
         stage="$root/staging/$release_id"

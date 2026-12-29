@@ -12,8 +12,14 @@ release="$root/releases/$stage_id"
 [[ -d "$stage/MAIN" && ! -L "$stage" && ! -e "$release" ]] || fail "invalid candidate release"
 
 # Build before interrupting the running API. A failed candidate is kept for diagnosis.
-export HTTP_PROXY=http://127.0.0.1:7893 HTTPS_PROXY=http://127.0.0.1:7893
-export http_proxy="$HTTP_PROXY" https_proxy="$HTTPS_PROXY"
+if timeout 10 curl --silent --output /dev/null --fail \
+    --proxy http://127.0.0.1:7893 https://pypi.org/ 2>/dev/null; then
+    export HTTP_PROXY=http://127.0.0.1:7893 HTTPS_PROXY=http://127.0.0.1:7893
+    export http_proxy="$HTTP_PROXY" https_proxy="$HTTPS_PROXY"
+else
+    printf '[autograder-deploy] local proxy 127.0.0.1:7893 unavailable; using direct egress for uv sync\n' >&2
+    unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy
+fi
 export NO_PROXY=localhost,127.0.0.1,::1 no_proxy=localhost,127.0.0.1,::1
 install -d -m 0755 "$root/releases"
 # nsjail 的 default / workspace_prep profile 把工作区 bind 到沙箱内 `/workspace`，而沙箱根是宿主
