@@ -433,6 +433,73 @@ def test_pdf_card_grid_rule_defers_to_a_real_table_header():
     assert _parse_pdf_card_grid_lines(lines) is None
 
 
+def test_pdf_urp_five_column_card_grid_and_long_dotted_name(monkeypatch):
+    pages_text = [
+        "\n".join(
+            [
+                "12/29/26, 4:00 PM     URP综合教务系统-选课学生名单",
+                "选课学生名单",
+                "课程\uff1a现代软件工程\uff08双语\uff09\uff08304064030_04\uff09"
+                "     上课教师\uff1a测试教师",
+                "测试甲    测试乙    测试丙    测试丁    阿不都热依木·买买提明",
+                "2026000000001  2026000000002  2026000000003  2026000000004  2026000000005",
+                "zhjwjs.scu.edu.cn/index    1/2",
+            ]
+        ),
+        "\n".join(
+            [
+                "12/29/26, 4:00 PM     URP综合教务系统-选课学生名单",
+                "测试己    测试庚",
+                "2026000000006  2026000000007",
+                "zhjwjs.scu.edu.cn/index    2/2",
+            ]
+        ),
+    ]
+
+    class _FakePage:
+        def __init__(self, text: str) -> None:
+            self._text = text
+
+        def __contains__(self, key: object) -> bool:
+            return key == "/Contents"
+
+        def extract_text(self, extraction_mode: str | None = None) -> str:
+            return self._text
+
+    class _FakeReader:
+        def __init__(self) -> None:
+            self.is_encrypted = False
+            self.pages = [_FakePage(text) for text in pages_text]
+
+    monkeypatch.setattr("autograder_b4.roster.parsers.PdfReader", lambda _bio: _FakeReader())
+
+    table = parse_roster(b"%PDF-1.4\n", MEDIA_TYPE_PDF)
+    assert table.columns == ("学号", "姓名")
+    assert table.metadata is not None
+    assert table.metadata.course_code == "304064030"
+    assert table.metadata.section_code == "04"
+    assert table.metadata.instructor == "测试教师"
+    verification = verify_course_metadata(
+        table.metadata, course_code="304064030", section_code="04"
+    )
+    assert verification.status == VERIFICATION_MATCHED
+    assert [(r.cells["姓名"], r.cells["学号"]) for r in table.rows] == [
+        ("测试甲", "2026000000001"),
+        ("测试乙", "2026000000002"),
+        ("测试丙", "2026000000003"),
+        ("测试丁", "2026000000004"),
+        ("阿不都热依木·买买提明", "2026000000005"),
+        ("测试己", "2026000000006"),
+        ("测试庚", "2026000000007"),
+    ]
+    proposal = propose_mapping(table)
+    assert proposal.is_complete
+    validated = validate_rows(
+        table, proposal.mapping, course_code="304064030", section_code="04"
+    )
+    assert all(item.accepted for item in validated)
+
+
 def test_parse_allowlist_file_formats_and_class_name():
     assert class_name_of("软工01班.csv") == "软工01班"
     assert class_name_of("软工01班.XLSX") == "软工01班"

@@ -16,9 +16,10 @@ RestartSec=5s
 TimeoutStartSec=90s
 TimeoutStopSec=30s
 UMask=0077
-MemoryMax=32M
-CPUQuota=5%
-TasksMax=64
+Environment=GOMEMLIMIT=144MiB
+MemoryMax=192M
+CPUQuota=50%
+TasksMax=128
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true

@@ -26,6 +26,7 @@ export function useRosterImport(importId: string | null) {
 }
 
 export function useCreateRosterImport() {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (input: {
       file: File;
@@ -57,6 +58,9 @@ export function useCreateRosterImport() {
         class_id: input.classId,
       });
       return preview;
+    },
+    onSuccess: (preview) => {
+      queryClient.setQueryData(queryKeys.rosterImport(preview.roster_import_id), preview);
     },
   });
 }

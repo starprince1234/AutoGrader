@@ -26,6 +26,7 @@ from ..roster.service import (
     RosterImportView,
     confirm_import,
     create_import,
+    load_import_scope,
     load_view,
     set_mapping,
 )
@@ -207,14 +208,14 @@ def build_roster_router(state: B4State, dependencies: Dependencies) -> APIRouter
         request: Request,
         caller=Depends(dependencies.principal),
     ) -> dict[str, object]:
-        view = load_view(engine, roster_import_id)
-        ensure_course_write(principal=caller, course_id=view.course_id, dependencies=dependencies)
+        scope = load_import_scope(engine, roster_import_id)
+        ensure_course_write(principal=caller, course_id=scope.course_id, dependencies=dependencies)
         with engine.connect() as connection:
             _, course_code = _resolve_target(
-                connection, view.course_id, view.section_id, view.class_id
+                connection, scope.course_id, scope.section_id, scope.class_id
             )
             section_code = connection.execute(
-                select(sections.c.section_code).where(sections.c.section_id == view.section_id)
+                select(sections.c.section_code).where(sections.c.section_id == scope.section_id)
             ).scalar_one()
         updated = set_mapping(
             engine,
@@ -234,14 +235,14 @@ def build_roster_router(state: B4State, dependencies: Dependencies) -> APIRouter
         request: Request,
         caller=Depends(dependencies.principal),
     ) -> dict[str, object]:
-        view = load_view(engine, roster_import_id)
-        ensure_course_write(principal=caller, course_id=view.course_id, dependencies=dependencies)
+        scope = load_import_scope(engine, roster_import_id)
+        ensure_course_write(principal=caller, course_id=scope.course_id, dependencies=dependencies)
         with engine.connect() as connection:
             _, course_code = _resolve_target(
-                connection, view.course_id, view.section_id, view.class_id
+                connection, scope.course_id, scope.section_id, scope.class_id
             )
             section_code = connection.execute(
-                select(sections.c.section_code).where(sections.c.section_id == view.section_id)
+                select(sections.c.section_code).where(sections.c.section_id == scope.section_id)
             ).scalar_one()
         result: ConfirmResult = confirm_import(
             engine,

@@ -26,6 +26,7 @@ from fastapi import APIRouter, Depends, File, Request, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import Connection, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
+from starlette.concurrency import run_in_threadpool
 
 from .. import registration as domain
 from ..audit import (
@@ -381,7 +382,9 @@ def build_registration_router(state: B4State, dependencies: Dependencies) -> API
         filename = (file.filename or "").strip()
         content = await _read_bounded(file, settings.registration_allowlist_max_bytes)
         try:
-            rows = domain.parse_allowlist_file(filename=filename, content=content)
+            rows = await run_in_threadpool(
+                domain.parse_allowlist_file, filename=filename, content=content
+            )
         except domain.AllowlistError as error:
             raise unprocessable(str(error)) from error
 

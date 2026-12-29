@@ -136,6 +136,15 @@ class RosterImportView:
 
 
 @dataclass(frozen=True)
+class RosterImportScope:
+    """Minimal ownership tuple for authorization checks without re-parsing artifacts."""
+
+    course_id: uuid.UUID
+    section_id: uuid.UUID
+    class_id: uuid.UUID | None
+
+
+@dataclass(frozen=True)
 class ConfirmResult:
     view: RosterImportView
     already_committed: bool
@@ -297,6 +306,25 @@ def _view_with_table(
             course_code=course_code,
             section_code=section_code,
         )
+
+
+def load_import_scope(engine: Engine, roster_import_id: uuid.UUID) -> RosterImportScope:
+    """Load only ownership ids without reading or parsing the stored roster file."""
+    with engine.connect() as connection:
+        row = connection.execute(
+            select(
+                roster_imports.c.course_id,
+                roster_imports.c.section_id,
+                roster_imports.c.class_id,
+            ).where(roster_imports.c.roster_import_id == roster_import_id)
+        ).fetchone()
+    if row is None:
+        raise not_found("The roster import does not exist.")
+    return RosterImportScope(
+        course_id=row.course_id,
+        section_id=row.section_id,
+        class_id=row.class_id,
+    )
 
 
 def load_view(engine: Engine, roster_import_id: uuid.UUID) -> RosterImportView:
@@ -469,7 +497,13 @@ def set_mapping(
                 f"accepted={counted.accepted} rejected={counted.rejected}"
             ),
         )
-    return load_view(engine, roster_import_id)
+    return _view_with_table(
+        engine,
+        roster_import_id,
+        table=table,
+        course_code=course_code,
+        section_code=section_code,
+    )
 
 
 def confirm_import(
@@ -641,7 +675,17 @@ def confirm_import(
                     "rejected_rows": len(rejected),
                 },
             )
-            result = ConfirmResult(_view(connection, roster_import_id), False, written)
+            result = ConfirmResult(
+                _view(
+                    connection,
+                    roster_import_id,
+                    table=table,
+                    course_code=course_code,
+                    section_code=section_code,
+                ),
+                False,
+                written,
+            )
     if rejected_all:
         raise unprocessable(
             "Every roster row was rejected, so no enrollment was written; "
@@ -919,10 +963,12 @@ __all__ = [
     "STATUS_UPLOADED",
     "STATUS_VALIDATING",
     "ConfirmResult",
+    "RosterImportScope",
     "RosterImportView",
     "RowPreview",
     "confirm_import",
     "create_import",
+    "load_import_scope",
     "load_view",
     "set_mapping",
 ]

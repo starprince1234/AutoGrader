@@ -80,7 +80,7 @@ _PDF_STUDENT_NUMBER_HINT_RE = re.compile(r"\d{8,}")
 #: not a header row. The title is the stable marker for that layout.
 _PDF_CARD_TITLE = "选课学生名单"
 _PDF_CARD_NAME_RE = re.compile(
-    r"^[\u2e80-\u2fdf\u3400-\u4dbf\u4e00-\u9fff\U00020000-\U0002ebef·•]{2,10}$"
+    r"^[\u2e80-\u2fdf\u3400-\u4dbf\u4e00-\u9fff\U00020000-\U0002ebef·•]{2,20}$"
 )
 _PDF_CARD_STUDENT_NUMBER_RE = re.compile(r"^\d{8,18}$")
 #: Some print-to-PDF fonts emit CJK Radicals Supplement code points for whole name
